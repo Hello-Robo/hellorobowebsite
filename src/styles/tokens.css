@@ -106,7 +106,7 @@
   --space-160: calc(160 * var(--px));
 
   /* ── Components ─────────────────────────────────────────────── */
-  --radius-ui: 2px;               /* nav pill, buttons */
+  --radius-ui: 2px;               /* every rounded corner: nav pill, buttons, cards, menu blocks, images */
   --button-height: max(44px, calc(60 * var(--px)));
   --nav-height: max(56px, calc(80 * var(--px)));
   --nav-width: max(300px, calc(426 * var(--px)));
