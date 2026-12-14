@@ -160,6 +160,10 @@ html {
     overflow-x: clip;
   }
 }
+html[data-menu='open'] {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 body {
   margin: 0;
   background: var(--color-bg);
