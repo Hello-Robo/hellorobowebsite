@@ -238,6 +238,7 @@ function imageSlot(initial: unknown, onRemove?: () => void, allowVideo = false, 
     get: (): MediaValue => token || ref,
     clear() {
       if (token) uploads.delete(token);
+      if (preview) URL.revokeObjectURL(preview);
       ref = token = preview = '';
       link.value = '';
       render();
@@ -770,15 +771,17 @@ function control(f: Field, value: Value, path: string): Control {
       // Filled slots plus one empty slot at the end (until there are `max` images)
       const wrap = h('div', { class: 'cms-images' });
       const slots: ReturnType<typeof imageSlot>[] = [];
-      const el = h('div', { class: 'cms-field' }, labelRow(f.label, undefined, true), wrap, hint(f.hint));
+      const el = h('div', { class: 'cms-field' }, labelRow(f.label, undefined, !f.allowEmpty), wrap, hint(f.hint));
       const ensureEmpty = () => {
         if (slots.length < f.max && slots.every((s) => s.get())) add('');
       };
       const add = (ref: unknown) => {
         const slot = imageSlot(ref, () => {
+          slot.clear();
           slots.splice(slots.indexOf(slot), 1);
           slot.el.remove();
           ensureEmpty();
+          wrap.dispatchEvent(new Event('input', { bubbles: true }));
         }, f.video, f.youtube);
         slot.el.addEventListener('input', ensureEmpty);
         slots.push(slot);
@@ -790,7 +793,7 @@ function control(f: Field, value: Value, path: string): Control {
         el,
         get: () => slots.map((s) => s.get()).filter(Boolean),
         check: () => {
-          const missing = !slots.some((s) => s.get());
+          const missing = !f.allowEmpty && !slots.some((s) => s.get());
           el.classList.toggle('cms-field--invalid', missing);
           return missing ? [`${f.label}: add at least one ${f.video ? 'image or video' : 'image'}`] : [];
         },

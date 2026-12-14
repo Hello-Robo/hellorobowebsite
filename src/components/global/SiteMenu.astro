@@ -8,7 +8,7 @@
  * Opened/closed by NavPill (html[data-menu="open"]). Motion, kept minimal: the blocks rise
  * into place a beat apart (a wipe up from their bottom edge and a fade), then their contents
  * fade in together; closing, everything fades out quickly.
- * Photo card: one of the 8 studio photos (Figma "Photos", 10240:141), a different one
+ * Photo card: one of the CMS menu photos, a different one
  * picked at random each time the menu opens (desktop; phones don't show the photo), shown
  * through Figma's CRT screen shader (CrtScreen, a WebGL port of it).
  */
@@ -19,12 +19,15 @@ import CrtScreen from '../ui/CrtScreen.astro';
 import { CRT_SUBTLE } from '../../data/crt';
 import { mainNav, socials } from '../../data/site';
 import type { ImageMetadata } from 'astro';
+import menu from '../../content/menu/photos.json';
 import robot from '../../assets/menu/menu-hello.png'; // Figma 10507:91: the robot in front of the micrographic
 
-// Studio photos, exported from Figma at the card's 2× size (1082×674)
-const photos = Object.values(
-  import.meta.glob<{ default: ImageMetadata }>('../../assets/menu/photos/*.jpg', { eager: true }),
-).map((m) => m.default);
+// The CMS stores paths relative to content/menu, at the same depth as this component.
+const photoFiles = import.meta.glob<ImageMetadata>('../../assets/menu/photos/*.{jpg,jpeg,png,webp,gif,avif,svg}', {
+  eager: true,
+  import: 'default',
+});
+const photos = menu.photos.map((ref) => photoFiles[ref]).filter(Boolean);
 
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const isActive = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
@@ -59,12 +62,14 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path === href 
         <span class="t-button">Get in touch</span>
         <Icon name="corners" />
       </a>
-      <div class="site-menu__panel site-menu__photo" data-menu-photos>
-        {photos.map((p, i) => (
-          <Image class:list={{ 'is-current': i === 0 }} src={p} alt={i === 0 ? 'The Hello Robo team' : ''} widths={[541, 1082]} sizes="(min-width: 1728px) 541px, 32vw" loading="lazy" />
-        ))}
-        <CrtScreen settings={CRT_SUBTLE} />
-      </div>
+      {photos.length > 0 && (
+        <div class="site-menu__panel site-menu__photo" data-menu-photos>
+          {photos.map((p, i) => (
+            <Image class:list={{ 'is-current': i === 0 }} src={p} alt={i === 0 ? 'The Hello Robo team' : ''} widths={[541, 1082]} sizes="(min-width: 1728px) 541px, 32vw" loading="lazy" />
+          ))}
+          <CrtScreen settings={CRT_SUBTLE} />
+        </div>
+      )}
       <section class="site-menu__panel site-menu__hello">
         <Image class="site-menu__robot" src={robot} alt="" widths={[541, 1082]} sizes="(min-width: 1728px) 541px, 32vw" loading="lazy" />
         <CrtScreen settings={CRT_SUBTLE} />
@@ -326,6 +331,9 @@ const isActive = (href: string) => (href === '/' ? path === '/' : path === href 
     grid-template-rows: auto 337fr 412fr;
     gap: var(--gutter);
     min-height: 0;
+  }
+  .site-menu__side:not(:has(.site-menu__photo)) {
+    grid-template-rows: auto 1fr;
   }
   .site-menu__talk {
     display: flex;

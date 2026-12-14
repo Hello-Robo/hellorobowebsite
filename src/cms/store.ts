@@ -290,7 +290,10 @@ async function validateFields(fields: Field[], input: unknown, where: string, er
           const m = await checkMedia(item, f, at, errors, from);
           if (m !== null) list.push(m);
         }
-        if (list.length < 1 || list.length > f.max) errors.push(`${at}: add 1 to ${f.max} ${f.video ? 'images or videos' : 'images'}`);
+        const min = f.allowEmpty ? 0 : 1;
+        if (!Array.isArray(v) || list.length < min || list.length > f.max) {
+          errors.push(`${at}: add ${min} to ${f.max} ${f.video ? 'images or videos' : 'images'}`);
+        }
         out[f.key] = list;
         break;
       }

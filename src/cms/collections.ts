@@ -67,8 +67,8 @@ export type Field =
    * `youtube: true` also accepts a pasted YouTube link, stored as { youtube: "<id>" }.
    */
   | { kind: 'image'; key: string; label: string; required?: boolean; video?: boolean; youtube?: boolean; hint?: string }
-  /** 1..max images (or videos) side by side */
-  | { kind: 'images'; key: string; label: string; max: number; video?: boolean; youtube?: boolean; hint?: string }
+  /** Up to max images (or videos) side by side. Requires one by default. */
+  | { kind: 'images'; key: string; label: string; max: number; allowEmpty?: boolean; video?: boolean; youtube?: boolean; hint?: string }
   /** `omitEmpty`: leave the key out instead of writing [] (for schema fields that default to []) */
   | { kind: 'strings'; key: string; label: string; item: string; multiline?: boolean; omitEmpty?: boolean; hint?: string }
   /** A nested object; `optional` adds an on/off switch and omits it when off */
@@ -89,7 +89,7 @@ export interface CmsCollection {
   /** URL segment under /admin */
   slug: string;
   /** Folder name in src/content/ and src/assets/ */
-  collection: 'home' | 'services-page' | 'careers-page' | 'team' | 'studio' | 'news' | 'projects' | 'episodes' | 'positions';
+  collection: 'home' | 'menu' | 'services-page' | 'careers-page' | 'team' | 'studio' | 'news' | 'projects' | 'episodes' | 'positions';
   label: string;
   singular: string;
   /** Field used as the list title and to suggest the file name of a new entry */
@@ -225,6 +225,26 @@ export const CMS_COLLECTIONS: CmsCollection[] = [
           { kind: 'number', key: 'bgFovDeg', label: 'Background: sphere scale (°)', default: 84, hint: 'Smaller = bigger graphics. 25–110.' },
           { kind: 'number', key: 'bgOpacity', label: 'Background: graphics strength', default: 0.9, hint: 'Graphics over white, 0–1.' },
         ],
+      },
+    ],
+  },
+  {
+    slug: 'menu',
+    collection: 'menu',
+    label: 'Menu',
+    singular: 'menu',
+    titleField: 'title',
+    siteUrl: () => '/',
+    fixed: true,
+    assetsPerEntry: true,
+    fields: [
+      {
+        kind: 'images',
+        key: 'photos',
+        label: 'Menu photos',
+        max: 5,
+        allowEmpty: true,
+        hint: 'Add up to 5 photos. The desktop menu shows one at random each time it opens. Remove all photos to hide the photo panel.',
       },
     ],
   },
