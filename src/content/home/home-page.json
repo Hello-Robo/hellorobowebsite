@@ -91,7 +91,7 @@
     "maxPitchDeg": 18,
     "damping": 4,
     "torsoShare": 0.15,
-    "robotScale": 1.4,
+    "robotScale": 1.197,
     "robotLiftOfFrame": -0.22,
     "bgRotationStrength": 0.45,
     "bgSameDirection": false,

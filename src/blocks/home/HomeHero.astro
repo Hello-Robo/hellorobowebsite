@@ -10,7 +10,7 @@
  * against the head. Its settings and that picture are edited in the CMS (Home page → Hero
  * (3D)). The still pictures show only if it can't run (no WebGL, model failed). Phones and tablets get the same scene.
  *
- * CRT: Figma's CRT screen shader (CrtScreen, overlay) lies over the picture and the robot,
+ * Optional CRT: Figma's CRT screen shader (CrtScreen, overlay) lies over the picture and the robot,
  * with the Showcase section's settings; the title sits above it, untouched. The hero's bottom
  * edge is straight (no corner notches).
  *
@@ -25,6 +25,7 @@ import WebGLSlot from '../../components/ui/WebGLSlot.astro';
 import CrtScreen from '../../components/ui/CrtScreen.astro';
 import sphere from '../../assets/home/hero-sphere.png';
 import robot from '../../assets/home/hero-robot.png';
+const showHeroCrt = false;
 // the CRT layer over the hero: the Showcase section's settings, every darkening strength
 // 10% lighter (scanlines 38, mask 9, flicker 22, static 8, vignette 13 → ×0.9)
 const crt = { scanlines: 34.2, mask: 8.1, flicker: 19.8, noise: 7.2, vignette: 11.7, rollSpeed: 0.35 };
@@ -43,23 +44,21 @@ const heroData = JSON.stringify({ ...heroSettings, background: background?.src ?
       loading="eager"
       fetchpriority="high"
     />
-    <div class="home-hero__robot-frame">
-      <Image
-        class="home-hero__robot"
-        src={robot}
-        alt="Hello Robo service robot with a 79% display"
-        widths={[900, 1520]}
-        sizes="100vw"
-        loading="eager"
-      />
-    </div>
+    <Image
+      class="home-hero__robot"
+      src={robot}
+      alt="Hello Robo service robot"
+      widths={[900, 1728]}
+      sizes="(max-width: 1023px) 240vw, 100vw"
+      loading="eager"
+    />
   </WebGLSlot>
 
   <h1 id="home-hero-title" class="home-hero__title t-h1">Make<br class="only-mobile" /> the world<br class="only-mobile" /> say yes<br class="only-mobile" /> to your robot</h1>
 
   <!-- Figma's CRT screen shader over the sphere and robot (the title sits above it), as on the
        Showcase section; phones too -->
-  <CrtScreen overlay settings={crt} />
+  {showHeroCrt && <CrtScreen overlay settings={crt} />}
 
 </section>
 
@@ -115,21 +114,13 @@ const heroData = JSON.stringify({ ...heroSettings, background: background?.src ?
     transform: translate(-50%, -50%);
     object-fit: cover;
   }
-  /* Robot: a 1772×757 window at (-5, 480); the image inside is 285.71% tall, offset -48.85% */
-  .home-hero__robot-frame {
-    position: absolute;
-    left: calc(-5 / 1728 * 100%);
-    top: calc(480 / 1117 * 100%);
-    width: calc(1772 / 1728 * 100%);
-    height: calc(757 / 1117 * 100%);
-    overflow: hidden;
-  }
   .home-hero :global(.home-hero__robot) {
     position: absolute;
-    left: 0;
-    top: -48.85%;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
     width: 100%;
-    height: 285.71%;
+    height: auto;
     max-width: none;
   }
   /* desktop: the WebGL scene (robot and background) replaces both pictures; the canvas
@@ -151,7 +142,7 @@ const heroData = JSON.stringify({ ...heroSettings, background: background?.src ?
      loads: the hero stays white until it fades in. They come back only if it can't run
      (.is-robot-fallback) */
   .home-hero:not(.is-robot-fallback) :global(.home-hero__sphere),
-  .home-hero:not(.is-robot-fallback) .home-hero__robot-frame {
+  .home-hero:not(.is-robot-fallback) :global(.home-hero__robot) {
     visibility: hidden;
   }
   .home-hero__title {
@@ -178,16 +169,8 @@ const heroData = JSON.stringify({ ...heroSettings, background: background?.src ?
       width: 260%;
       height: 100%;
     }
-    /* Robot: a 723×484 window at (-167, 419) */
-    .home-hero__robot-frame {
-      left: calc(-167 / 390 * 100%);
-      top: calc(419 / 844 * 100%);
-      width: calc(723 / 390 * 100%);
-      height: calc(484 / 844 * 100%);
-    }
     .home-hero :global(.home-hero__robot) {
-      top: -31%;
-      height: auto;
+      width: 240%;
     }
     .home-hero__title {
       top: var(--space-20);

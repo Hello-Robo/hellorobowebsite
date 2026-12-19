@@ -2,8 +2,7 @@
  * Robo Radio TV — the robot as a live 3D model (src/scripts/robot-3d.ts) in front of the
  * screen, the camera behind him: he watches. His head is tilted up to the screen and
  * turns slowly side to side, now and then a little quicker, as if following the picture.
- * It doesn't follow the mouse. Lit only by the screen, so from behind he's a silhouette
- * with bright edges, like the photo; a soft, wide, diffuse projector light spreads from his
+ * It doesn't follow the mouse. The screen illuminates the robot from the front. A soft, wide, diffuse projector light spreads from his
  * face to the screen. It doesn't flicker or react to the sound; now and then, at random
  * (every 2–8 s, sometimes twice quickly), he blinks and
  * the light goes out for a moment.
@@ -11,7 +10,7 @@
  * Screen colour: the page can't read the YouTube picture itself (another site's video), but
  * YouTube makes three frames of every video, at about a quarter, half and three quarters
  * through (i.ytimg.com/vi/<id>/1.jpg, 2.jpg, 3.jpg), and serves those readable. So while an
- * episode plays, the light on him (and the rays) takes its colour from the frame nearest the
+ * episode plays, the projector beam takes its colour from the frame nearest the
  * point the player is at (RadioTV writes it to data-progress), blending from one frame to
  * the next as the episode goes on; every few seconds it eases to another part of that frame,
  * as if the scene changed. A dark stretch lights him dimly, a yellow one tints him yellow.
@@ -107,9 +106,7 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-tv-robot]')) {
     className: 'radio-tv__robot-canvas',
     view: 'back',
     headX: Number(host.dataset.headX),
-    headY: Number(host.dataset.headY),
-    headShare: Number(host.dataset.headShare),
-    light: 'screen',
+    shoulderShare: Number(host.dataset.headShare) * 1.93536,
     beam: true,
     blink: true,
     screenColor: () => {
@@ -152,6 +149,9 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-tv-robot]')) {
       roll: 0.035 * Math.sin(s * 0.27 + 2),
     }),
     onLive: () => host.classList.add('is-live'),
-    onFail: () => tv?.classList.add('is-robot-fallback'),
+    onFail: () => {
+      host.classList.remove('is-live');
+      tv?.classList.add('is-robot-fallback');
+    },
   });
 }

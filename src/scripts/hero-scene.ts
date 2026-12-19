@@ -1,11 +1,8 @@
 /**
  * Home hero — one WebGL scene (ported from the "robot-hero draft v2" prototype):
- * - the robot (public/models/robot-ts.glb: TurboSquid's "Robot TS", converted from its FBX in
- *   Blender — rest pose, no rig, 1 tall, 2K basic PBR maps: colour, normal, roughness,
- *   metal and the blue glow — shaded by ambient occlusion; his head is a separate object
- *   cut off at the neck, its origin on the neck's axis) cropped at the torso; his head
- *   follows the mouse, the body takes a little of the turn; after a few seconds without the
- *   mouse he looks around on his own; he "breathes" slightly;
+ * - the Hello Robot GLB, cropped at the torso. Its two cap shells and visor share
+ *   a pivot at the neck. The head follows the mouse, the body takes a little of the turn;
+ *   after a few seconds without the mouse he looks around on his own and breathes slightly.
  * - behind him the sticker graphics (public/images/home/hero-bg.jpg, an equirect 2:1
  *   picture) on a virtual sphere — tiled, a little fisheye at the edges, the top bent like a
  *   curved screen — that turns with
@@ -18,6 +15,8 @@
  * drawing. With reduced motion the head doesn't look around on its own and doesn't breathe.
  */
 import * as THREE from 'three';
+import { lightRobotStudio } from './robot-studio';
+import { mountVisor } from './hero-visor';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -30,7 +29,7 @@ const DEFAULTS = {
   damping: 4, // how fast the head catches up (higher = snappier)
   torsoShare: 0.15, // share of the turn taken by the whole body
   idleAfterMs: 4000, // looks around on his own after this long without the mouse
-  robotScale: 1.4, // scaled around the frame centre
+  robotScale: 1.197, // scaled around the frame centre
   robotLiftOfFrame: -0.22, // vertical shift, share of the frame's height
   bgRotationStrength: 0.45, // background turn relative to the head (1 = same angle)
   bgSameDirection: false, // false = the background turns against the head
@@ -50,11 +49,11 @@ const EDGE_WARP = 0.35;
 const EDGE_BLUR = 2.5;
 
 // Part of the model kept in frame: from the chest to just above the head (model units,
-// the robot is 1 tall; his antennae reach 1.0).
-const FRAME = { top: 1.08, bottom: 0.54, width: 0.55 };
+// the top cap reaches 1.008).
+const FRAME = { top: 1.135, bottom: 0.595, width: 0.55 };
 // On a tall (portrait) screen: share of FRAME.width that fits across, and how much higher
 // (model units) the camera looks.
-const PORTRAIT = { width: 0.7, raise: 0.06 };
+const PORTRAIT = { width: 0.7, raise: 0.01 };
 
 const BG_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const BG_FRAG = `
@@ -148,7 +147,6 @@ export function mountHeroScene(o: {
   renderer.setClearColor(0xffffff, 1);
   renderer.autoClear = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
   const canvas = renderer.domElement;
   canvas.className = o.className;
   if (o.label) {
@@ -160,14 +158,9 @@ export function mountHeroScene(o: {
   // Robot: neutral studio light; the background never lights or reflects on him.
   // (×π: three r155+ uses physical light units, the prototype was r147)
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
-  const key = new THREE.DirectionalLight(0xffffff, 1.6 * Math.PI);
-  key.position.set(1.2, 2.0, 2.2);
-  const rim = new THREE.DirectionalLight(0xffd9c4, 1.7 * Math.PI);
-  rim.position.set(-1.6, 1.4, -1.8);
-  scene.add(key, rim, new THREE.HemisphereLight(0xffffff, 0x8a8580, 0.35 * Math.PI));
+  lightRobotStudio(scene, renderer);
   const camera = new THREE.PerspectiveCamera(26, 1, 0.01, 20);
+  camera.zoom = 0.855;
 
   // Post: the robot is drawn into his own HDR buffer, shaded by ambient occlusion (GTAO, half
   // resolution), then tone-mapped and laid over the background (see POST below)
@@ -283,6 +276,7 @@ export function mountHeroScene(o: {
   // ── model + the head ──
   // He keeps the materials and texture the model comes with. The head (config.head) is its
   // own object, unrotated, with its origin on the neck's axis, so it turns in place.
+  let updateVisor: ReturnType<typeof mountVisor>;
   const rig: { stage?: THREE.Group; body?: THREE.Group; head?: THREE.Object3D } = {};
   let live = false;
   new GLTFLoader().loadAsync(o.modelUrl).then(
@@ -292,15 +286,12 @@ export function mountHeroScene(o: {
       rig.body.add(model);
       rig.stage.add(rig.body);
       scene.add(rig.stage);
-      dressRobot(model);
       model.updateMatrixWorld(true);
       const head = model.getObjectByName(config.head);
-      if (!head) {
-        console.warn(`[hero] no "${config.head}" in the model`);
-        return;
-      }
+      if (!head) return fail();
       head.rotation.order = 'YXZ';
       rig.head = head;
+      updateVisor = mountVisor(head, reduceMotion);
     },
     () => fail(),
   );
@@ -315,89 +306,6 @@ export function mountHeroScene(o: {
     undefined,
     () => fail(),
   );
-
-  // ── his materials ──
-  // The model comes with three: "robot" (the white shell and its dark panels), "joint" (the
-  // small dark pieces: shoulder, neck and wrist rings, discs, the neck's wires) and "visor"
-  // (the head's black front), split by colour when it was converted.
-  const visor = visorScreen();
-  function dressRobot(model: THREE.Object3D) {
-    model.traverse((m) => {
-      if (!(m instanceof THREE.Mesh)) return;
-      const src = m.material as THREE.MeshStandardMaterial;
-      if (src.name.startsWith('robot')) {
-        // the white shell: glossier, a clear lacquer over its own roughness
-        m.material = new THREE.MeshPhysicalMaterial({
-          name: src.name,
-          map: src.map,
-          normalMap: src.normalMap,
-          normalScale: src.normalScale,
-          roughnessMap: src.roughnessMap,
-          metalnessMap: src.metalnessMap,
-          emissiveMap: src.emissiveMap,
-          emissive: src.emissive,
-          roughness: 0.6,
-          metalness: 1,
-          clearcoat: 0.8,
-          clearcoatRoughness: 0.1,
-          envMapIntensity: 1.35,
-          side: src.side,
-        });
-      } else if (src.name.startsWith('joint')) {
-        // frosted glass: thick and milky — the background only a soft shape through it,
-        // lit from within (it scatters light, never goes dark), whiter and more solid towards
-        // its edges (fresnel), with a fine sandblasted grain; the ribs stay (normal map)
-        const glass = new THREE.MeshPhysicalMaterial({
-          name: src.name,
-          color: 0xf6f9fb,
-          emissive: 0x6a7276,
-          normalMap: src.normalMap,
-          normalScale: src.normalScale,
-          roughness: 0.9,
-          metalness: 0,
-          sheen: 1,
-          sheenColor: 0xffffff,
-          sheenRoughness: 0.9,
-          clearcoat: 0.25,
-          clearcoatRoughness: 0.7,
-          envMapIntensity: 0.7,
-          transparent: true,
-          opacity: 0.78,
-          // only the nearest surface of a piece: a ribbed ring's inside faces showing through
-          // its outside made a jumble of triangles
-          depthWrite: true,
-        });
-        glass.onBeforeCompile = (sh) => {
-          sh.fragmentShader = sh.fragmentShader.replace(
-            '#include <opaque_fragment>',
-            `#include <opaque_fragment>
-  float frE = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.0);
-  float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.05), frE * 0.35) * (1.0 + grain * 0.06);
-  gl_FragColor.a = clamp(mix(gl_FragColor.a, 0.97, frE) + grain * 0.05, 0.0, 1.0);`,
-          );
-        };
-        m.material = glass;
-        m.renderOrder = 1;
-      } else if (src.name.startsWith('visor')) {
-        // the black visor as a display: glossy black glass, the ticker glowing on it (on its
-        // own front-on UVs, channel 1); no eyes
-        const mat = new THREE.MeshPhysicalMaterial({
-          name: src.name,
-          color: 0x040506,
-          normalMap: src.normalMap,
-          normalScale: src.normalScale,
-          roughness: 0.12,
-          metalness: 0,
-          clearcoat: 1,
-          clearcoatRoughness: 0.05,
-          emissive: 0xffffff,
-          emissiveMap: visor.texture,
-        });
-        m.material = mat;
-      }
-    });
-  }
 
   // ── loop ──
   const headScreen = new THREE.Vector3();
@@ -418,7 +326,6 @@ export function mountHeroScene(o: {
     raf = 0;
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    visor.update(reduceMotion ? 0 : t);
     const c = config;
     if (rig.head && rig.body && rig.stage) {
       let tx = 0;
@@ -452,6 +359,7 @@ export function mountHeroScene(o: {
     bgUniforms.bendTop.value = c.bgBendTop;
     bgUniforms.tanH.value = Math.tan(D2R(c.bgFovDeg / 2));
 
+    updateVisor?.(dt);
     if (rig.stage) drawRobot();
     renderer.clear();
     if (bgUniforms.map.value) renderer.render(bgScene, bgCamera);
@@ -506,107 +414,3 @@ void main(){
   base *= mix(1.0, texture2D(ao, vUv).r, aoStrength);
   gl_FragColor = vec4(linearToOutputTexel(vec4(toneMapping(base), 1.0)).rgb * a, a);
 }`;
-
-/** The reflections on his lacquer: a photo studio instead of a generic room — a grey cyc,
- * lighter overhead and dark towards the floor, with big softboxes (above-front, two tall
- * strips at the sides, a warm one behind, a low fill card) bright enough (HDR) to give long,
- * clean highlights */
-function studioEnvironment() {
-  const env = new THREE.Scene();
-  env.add(
-    new THREE.Mesh(
-      new THREE.SphereGeometry(10, 32, 16),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        vertexShader:
-          'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader:
-          'varying vec3 vDir; void main(){ gl_FragColor = vec4(mix(vec3(0.14, 0.135, 0.13), vec3(0.5, 0.5, 0.51), smoothstep(-0.6, 0.8, vDir.y)), 1.0); }',
-      }),
-    ),
-  );
-  const box = (w: number, h: number, power: number, color: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }),
-    );
-    m.position.set(x, y, z);
-    m.lookAt(0, 0, 0);
-    env.add(m);
-  };
-  box(3, 2, 9, 0xffffff, 1.5, 4, 3); // key softbox, above and in front
-  box(0.6, 5, 7, 0xffffff, -4, 1, 1.5); // tall strip, left
-  box(0.6, 5, 5, 0xffffff, 4, 1, 0.5); // tall strip, right
-  box(4, 0.8, 6, 0xffd9c4, 0, 2.5, -4); // warm rim, behind
-  box(4, 1.5, 1.5, 0xffffff, 0, -0.5, 4.5); // low fill card, front
-  return env;
-}
-
-/** The visor's display: three rows of big text in the brand orange running right to left —
- * where the visitor is and the weather there (from /api/here), with a fallback line until it
- * answers or if it can't. Drawn into a canvas 30 times a second. */
-function visorScreen() {
-  const SIZE = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = SIZE;
-  const g = c.getContext('2d')!;
-  const texture = new THREE.CanvasTexture(c);
-  texture.flipY = false; // glTF UVs: v runs down
-  texture.channel = 1; // the visor's own front-on UVs
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const FONT = '600 {px}px ui-monospace, Menlo, monospace';
-  /** each row: its text, size, height on the visor (share of it), speed (px/s), brightness */
-  const rows = [
-    { text: 'HELLO FROM HELLO ROBO', px: 92, y: 0.2, speed: 70, alpha: 0.55 },
-    { text: 'MAKE THE WORLD SAY YES', px: 150, y: 0.47, speed: 110, alpha: 1 },
-    { text: 'DESIGN FOR ROBOTICS', px: 92, y: 0.74, speed: 85, alpha: 0.55 },
-  ];
-  const SEP = '   ·   ';
-  /** the text repeated, measured once per change */
-  const widths = rows.map(() => 0);
-  const measure = () =>
-    rows.forEach((r, i) => {
-      g.font = FONT.replace('{px}', String(r.px));
-      widths[i] = g.measureText(r.text + SEP).width;
-    });
-  measure();
-  fetch('/api/here')
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (!d?.city && d?.temp == null) return;
-      const place = [d.city, d.country].filter(Boolean).join(', ').toUpperCase();
-      if (place) rows[0].text = `HELLO, ${place}`;
-      if (d.temp != null) {
-        rows[1].text = `${d.temp}°${d.unit}  ${String(d.weather || '').toUpperCase()}`.trim();
-        rows[2].text = `WIND ${d.wind} ${String(d.windUnit).toUpperCase()}${SEP}HUMIDITY ${d.humidity}%`;
-      }
-      measure();
-      last = -1; // redraw with it on the next frame (even when still)
-    })
-    .catch(() => {});
-  let last = -1;
-  const draw = (t: number) => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, SIZE, SIZE);
-    g.textBaseline = 'middle';
-    rows.forEach((r, i) => {
-      g.font = FONT.replace('{px}', String(r.px));
-      g.fillStyle = `rgba(255,107,3,${r.alpha})`;
-      const w = widths[i];
-      const line = r.text + SEP;
-      for (let x = -((t * r.speed) % w); x < SIZE; x += w) g.fillText(line, x, r.y * SIZE);
-    });
-    texture.needsUpdate = true;
-  };
-  draw(0);
-  return {
-    texture,
-    /** `t`: seconds; 0 (reduced motion) keeps it still (but still shows the text) */
-    update(t: number) {
-      const step = Math.floor(t * 30); // 30 redraws a second
-      if (step === last) return;
-      last = step;
-      draw(t);
-    },
-  };
-}

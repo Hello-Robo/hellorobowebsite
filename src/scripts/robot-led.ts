@@ -1,21 +1,11 @@
 import * as THREE from 'three';
+import { SPRITES } from './robot-sprites';
 
-/** The LED strip round his head: the recessed visor band of the head model
- * (public/models/sentinel-head.glb; heights y0..y1 in model units, the robot is 1 tall)
- * becomes a dot-matrix display under the clear coat. A ticker of messages and little pixel graphics runs round it, right to left as
- * seen from the front. `cols` dots round the full circle, `rows` dots tall; `speed` in dots
- * per second; `power` how bright a lit dot is (HDR: high enough to bloom), `off` the faint
- * glow of an unlit one. `eyes`: a window at the front with two blinking LED eyes. What it
- * says is one of the VARIANTS below, picked at random on each page load (for a preview, pin one
- * with ?led=servant|motion|weather or ?led=1|2|3 in the address).
- *
- * Shared by both 3D robots: the home hero (hero-scene.ts) and the Robo Radio TV (robot-3d.ts).
- * Each puts ledStrip() into his head material's shader and calls ledUse() once and ledTick()
- * every frame. */
+/** Radio's episode ticker wraps around the new model's Visor_Runtime mesh. */
 const LED = {
-  y0: 0.945,
-  y1: 0.978,
-  cols: 360,
+  y0: 0.30,
+  y1: 0.70,
+  cols: 320,
   rows: 11,
   speed: 14,
   color: '#ff6b03', // brand orange
@@ -24,7 +14,7 @@ const LED = {
   eyes: false,
 };
 
-/** The variants' messages; a sprite goes in as {name} (SPRITES below). "weather" is written
+/** The variants' messages; a sprite goes in as {name} (robot-sprites). "weather" is written
  * live (ledWeather): the studio's local time and current weather */
 export const LED_VARIANTS = ['servant', 'motion', 'weather'] as const;
 export type LedVariant = (typeof LED_VARIANTS)[number];
@@ -73,47 +63,6 @@ const FONT: Record<string, number[]> = {
 };
 for (const [cy, la] of Object.entries({ А: 'A', В: 'B', Е: 'E', Ё: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X' }))
   FONT[cy] = FONT[la];
-
-/** a sprite from a test per dot, w × h */
-const grid = (w: number, h: number, on: (x: number, y: number) => boolean) =>
-  Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => (on(x, y) ? '#' : '.')).join(''));
-
-/** Mini graphics, at most LED.rows tall (# = lit). Most are the site's own micrographics
- * redrawn for 11 dots: the philosophy badge's arrows, the wireframe globe, the striped "HR"
- * of the Human Robot Department stamp, 人, the barcode, the crosshair, the checkerboard, the
- * kettlebell, the dashes and the contact page's dino; plus weather icons */
-const SPRITES: Record<string, string[]> = {
-  arrows: [0, 1, 2, 3, 2, 1, 0].map((n) => { const r = '#'.repeat(n + 1).padEnd(4, '.'); const l = [...r].reverse().join(''); return `${r}.${r}...${l}.${l}`; }),
-  globe: grid(11, 11, (x, y) => {
-    const dx = x - 5, dy = y - 5, d = Math.hypot(dx, dy);
-    if (Math.abs(d - 5) < 0.55) return true;
-    if (d >= 5) return false;
-    const m = Math.round(Math.sqrt(Math.max(0, 25 - dy * dy)) * 0.55);
-    return dx === 0 || dy === 0 || Math.abs(dx) === m || (Math.abs(dy) === 3 && d < 4.6);
-  }),
-  hr: ['##...##.######.', '...............', '##...##.##...##', '...............', '#######.######.', '...............', '##...##.##..##.', '...............', '##...##.##...##'],
-  human: ['....#......', '....#......', '....#......', '....#......', '....##.....', '...#..#....', '...#..#....', '..#....#...', '..#.....#..', '.#.......#.', '#.........#'],
-  barcode: (() => {
-    const bars = '211213112123111221'.split('').map(Number);
-    let row = '';
-    bars.forEach((w, i) => (row += (i % 2 ? '.' : '#').repeat(w)));
-    return Array.from({ length: 11 }, () => row);
-  })(),
-  target: grid(11, 11, (x, y) => {
-    const dx = x - 5, dy = y - 5, d = Math.hypot(dx, dy);
-    return Math.abs(d - 3.6) < 0.5 || d < 0.5 || ((dx === 0 || dy === 0) && d > 1.5);
-  }),
-  checker: grid(9, 9, (x, y) => (Math.floor(x / 3) + Math.floor(y / 3)) % 2 === 0),
-  kettlebell: ['..#####..', '.#.....#.', '.#.....#.', '..#####..', '.#######.', '#########', '#########', '#########', '.#######.', '..#####..'],
-  dashes: ['#####..#####..#####', '#####..#####..#####'],
-  dino: ['....######.', '....#.####.', '....######.', '....###....', '#..#####...', '#.######...', '########...', '.######....', '..#####....', '...#..#....', '...##.##...'],
-  sun: ['.....#.....', '.#...#...#.', '..#.....#..', '....###....', '...#####...', '##.#####.##', '...#####...', '....###....', '..#.....#..', '.#...#...#.', '.....#.....'],
-  cloud: ['....####.....', '...######....', '..########...', '.###########.', '#############', '#############', '.###########.'],
-  rain: ['....####.....', '..########...', '#############', '.###########.', '.............', '.#..#..#..#..', '#..#..#..#...', '.............', '..#..#..#..#.', '.#..#..#..#..'],
-  snow: ['....#....', '.#..#..#.', '..#.#.#..', '...###...', '#########', '...###...', '..#.#.#..', '.#..#..#.', '....#....'],
-  fog: ['###########', '...........', '.##########', '...........', '#########..', '...........', '..#########'],
-  bolt: ['...###', '..###.', '..##..', '.###..', '.#####', '....##', '...##.', '..##..', '..#...', '.#....', '#.....'],
-};
 
 export const ledUniforms = {
   ledMap: { value: null as THREE.Texture | null },
@@ -255,8 +204,8 @@ export function ledTick(t: number, still: boolean) {
 export function ledStrip(shader: THREE.WebGLProgramParametersWithUniforms) {
   Object.assign(shader.uniforms, ledUniforms);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vLedPos;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLedPos = position;');
+    .replace('#include <common>', '#include <common>\nvarying vec2 vLedUv;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLedUv = uv;');
   const f = (n: number) => n.toFixed(5);
   shader.fragmentShader = shader.fragmentShader
     .replace(
@@ -264,26 +213,20 @@ export function ledStrip(shader: THREE.WebGLProgramParametersWithUniforms) {
       `#include <common>
       uniform sampler2D ledMap;
       uniform float ledTickerW, ledScroll, ledOpen, ledBack;
-      varying vec3 vLedPos;
+      varying vec2 vLedUv;
       uniform vec3 ledColor;`,
-    )
-    .replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      // the strip: black glass in place of the painted band
-      vec3 ledP = vLedPos;
-      float ledBand = smoothstep(${f(LED.y0)}, ${f(LED.y0 + 0.0006)}, ledP.y) * (1.0 - smoothstep(${f(LED.y1 - 0.0006)}, ${f(LED.y1)}, ledP.y));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), ledBand);`,
     )
     .replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
+      // The GLB seam is at the back. Shift it to the far side of the head
+      // so the title reads continuously across the centre facing the camera.
+      float ledU = fract(vLedUv.x + 0.5 * ledBack);
+      float ledV = 1.0 - vLedUv.y;
+      float ledBand = step(${f(LED.y0)}, ledV) * (1.0 - step(${f(LED.y1)}, ledV));
       if (ledBand > 0.0) {
-        // which dot: round the head (0.5 = straight ahead) and up the strip
-        // (the dots wrap round at the back; seen from behind, at the front instead)
-        vec2 ledXZ = mix(ledP.xz, -ledP.xz, ledBack);
-        vec2 ledCell = vec2((atan(ledXZ.x, ledXZ.y) / 6.2831853 + 0.5) * ${f(LED.cols)},
-                            (ledP.y - ${f(LED.y0)}) / ${f(LED.y1 - LED.y0)} * ${f(LED.rows)});
+        vec2 ledCell = vec2(ledU * ${f(LED.cols)},
+                            (ledV - ${f(LED.y0)}) / ${f(LED.y1 - LED.y0)} * ${f(LED.rows)});
         vec2 ledId = floor(ledCell);
         float ledD = length(fract(ledCell) - 0.5);
         float ledAA = fwidth(ledD);
@@ -295,16 +238,10 @@ export function ledStrip(shader: THREE.WebGLProgramParametersWithUniforms) {
           float ex = abs(abs(ledC) - 9.0), ey = abs(ledId.y - 5.0);
           ledOn = (ex <= 2.5 && ey <= mix(0.0, 3.0, ledOpen) && !(ex > 2.0 && ey > 2.5)) ? 1.0 : 0.0;
         } else {
-          float tx = mod(ledId.x + ledScroll, ledTickerW);
+          float tx = mod(ledId.x - ${f(LED.cols / 2 - 48)} + ledScroll, ledTickerW);
           ledOn = texture2D(ledMap, vec2((tx + 0.5) / ledTickerW, (ledId.y + 0.5) / ${f(LED.rows)})).r;
         }
         totalEmissiveRadiance += ledColor * ledBand * ledDot * (ledOn * ${f(LED.power)} + ${f(LED.off)});
       }`,
-    )
-    .replace(
-      '#include <roughnessmap_fragment>',
-      `#include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor, 0.18, ledBand);`,
     );
 }
-

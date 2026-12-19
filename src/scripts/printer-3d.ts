@@ -1,29 +1,19 @@
-/**
- * Contact block — the RCPT-01 receipt printer as a live 3D model (public/models/rcpt-01.glb)
- * on a transparent canvas, in place of the printer photo on the right of every screen.
- * It stands still at a fixed angle (no float, no mouse), with no paper out. `print(receipt)`
- * on the returned handle feeds a receipt out of the slot, bottom first so it hangs the right
- * way up and ends with its top under the slot (the canvas from receipt.ts, drawn
- * on a paper strip that follows the model's paper curve, then hangs down) while the model's
- * "Print" animation turns the rollers and presses the button. The receipt stays out until
- * the next one.
- *
- * Desktop only — ContactFlow imports this only on wide screens with a mouse, once the block
- * is near the screen (so phones never fetch three.js or the model). It draws a frame only
- * when needed (shown, resized, or while Print plays). If WebGL or the
- * model fails, the photo stays.
- *
- * The model is meshopt-compressed (EXT_meshopt_compression), hence the decoder.
- */
+/** Contact robot. The camera travels from a rear three-quarter view to the
+ * backpack rollers, where a submitted project brief prints its receipt. */
 import {
   ACESFilmicToneMapping,
-  AnimationMixer,
-  Box3,
   Clock,
   BackSide,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  MeshStandardMaterial,
+  RedFormat,
+  RepeatWrapping,
+  Vector2,
   MeshDepthMaterial,
   RGBADepthPacking,
   DirectionalLight,
@@ -31,122 +21,61 @@ import {
   Group,
   Mesh,
   MeshLambertMaterial,
-  LoopOnce,
   PerspectiveCamera,
+  PlaneGeometry,
   PMREMGenerator,
   Scene,
+  ShadowMaterial,
   SRGBColorSpace,
-  Vector3,
   WebGLRenderer,
   PCFSoftShadowMap,
-  type AnimationAction,
-  type Material,
-  type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { sfx } from './sound';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { drawReceipt, type ReceiptData } from './receipt';
+import { sfx } from './sound';
+import { reducedMotion } from './media-query';
+import { ROBOT_MODEL } from './robot-model';
 
-const MODEL = '/models/rcpt-01.glb';
-
-/** The printer's resting angle (radians): its face (screen, receipt slot) to the viewer,
- * turned just a little to the left so the side with the drive wheel still shows */
-const BASE_YAW = Math.PI - 0.3;
-const BASE_PITCH = 0.12;
-
-// ── The paper (in the model's frame: the printer 1 tall, centred). Measured from the
-// model's own receipt mesh, which is hidden: the slot is 0.234 wide (x 0.1295 → -0.1041;
-// the receipt's left edge, as seen from the front, is +x), the paper leaves it at
-// (y -0.171, z -0.043) heading down and towards the front (-z), then gravity bends it down.
-const PAPER_X_LEFT = 0.1295;
-const PAPER_W = 0.2336;
-/** the receipt is 546×1584 */
+// Model coordinates in metres. The backpack faces -Z and the roller gap is at Y = 0.811.
+const PAPER_W = 0.081;
+const PAPER_X_LEFT = PAPER_W / 2;
 const PAPER_L = (PAPER_W * 1584) / 546;
-const EXIT = { y: -0.171, z: -0.043 };
-/** the paper's angle from straight down towards the front, at the slot and far below */
-const ANGLE_START = Math.atan2(0.6, 0.8);
+const EXIT = { y: 0.811, z: -0.189 };
+const ANGLE_START = Math.PI / 2;
 const ANGLE_END = 0.08;
-/** how quickly it bends from the one to the other (model units) */
-const BEND = 0.15;
-/** the paper starts this far back inside the printer, so its cut edge never shows */
-const INSIDE = 0.08;
-/** when it's done, the receipt's top is still this far inside, held in the rollers */
-const HELD = 0.045;
-/** rows along the receipt / columns across it */
-const ROWS = 220;
+const BEND = 0.018;
+const INSIDE = 0.018;
+const HELD = 0.004;
+const ROWS = 150;
 const COLS = 3;
-/** seconds to print one receipt */
-const FEED = 6;
+const FEED_SECONDS = 3.2;
 
-/** The drive train, turning while the paper feeds: each pivot in the model (they all turn
- * about their shaft, the x axis) and its speed in rad/s — the motor fastest, the big gear
- * slowest, the rollers pulling the paper, the roll unwinding */
-const SPIN: Record<string, number> = {
-  Pivot_Motor: 14,
-  Pivot_Tensioner: 9,
-  Pivot_Hero: -3.2,
-  Pivot_Drive: 6,
-  Pivot_Pinch: -6,
-  Pivot_Guide: -7,
-  Pivot_Roll: 1.6,
-};
-/** edges shallower than this (radians) are shaded smooth */
-const SOFTEN = (50 * Math.PI) / 180;
-
-/** seconds the drive takes to get up to speed / to stop */
-const SPIN_RAMP = 0.4;
-
-/** Fine surface grain for every material but the paper: a little 3D noise in the
- * roughness, the colour and the normal, so plastic reads as moulded plastic and metal as
- * machined, not as flat colour. Worked out from the world position (the model has no UVs
- * for a texture). */
-function addGrain(m: Material) {
-  const grain = /Plastic|Rubber|Powder|Graphite|Chip/.test(m.name) ? 0.09 : 0.05;
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uGrain = { value: grain };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGrainPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGrainPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vGrainPos;
-        uniform float uGrain;
-        float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float gNoise(vec3 x) {
-          vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(mix(gHash(i), gHash(i + vec3(1,0,0)), f.x), mix(gHash(i + vec3(0,1,0)), gHash(i + vec3(1,1,0)), f.x), f.y),
-                     mix(mix(gHash(i + vec3(0,0,1)), gHash(i + vec3(1,0,1)), f.x), mix(gHash(i + vec3(0,1,1)), gHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-        }`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        float gFine = gNoise(vGrainPos * 900.0);
-        float gBroad = gNoise(vGrainPos * 60.0);
-        roughnessFactor = clamp(roughnessFactor + (gFine - 0.5) * uGrain * 2.5 + (gBroad - 0.5) * uGrain * 1.5, 0.04, 1.0);
-        diffuseColor.rgb *= 1.0 + (gBroad - 0.5) * uGrain * 0.9;`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        vec3 gP = vGrainPos * 1400.0;
-        normal = normalize(normal + (vec3(gNoise(gP), gNoise(gP + 31.7), gNoise(gP + 71.3)) - 0.5) * uGrain * 0.6);`,
-      );
-  };
-  m.customProgramCacheKey = () => `grain-${grain}`;
-  m.needsUpdate = true;
+// A tiled, mipmapped grain stays attached to the surface during the camera move.
+function shellGrain() {
+  const size = 128;
+  const pixels = new Uint8Array(size * size);
+  let seed = 37;
+  for (let i = 0; i < pixels.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    pixels[i] = seed >>> 24;
+  }
+  const texture = new DataTexture(pixels, size, size, RedFormat);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.repeat.set(22, 22);
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export interface PrinterOptions {
   /** the canvas fills this (it should be positioned) */
   host: HTMLElement;
   className: string;
-  /** how much of the canvas height the printer takes */
-  fill?: number;
+  block: HTMLElement;
   onLive?: () => void;
   onFail?: () => void;
 }
@@ -169,20 +98,18 @@ export function mountPrinter(o: PrinterOptions) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
 
-  // Lighting with more contrast than a plain studio wash: less of the soft room light, a
-  // strong key from the upper left (as the light falls on the page) that casts shadows —
-  // gears on the case, the rollers in their cavity — and a cool rim from behind on the right
   const scene = new Scene();
   const pmrem = new PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.55;
   pmrem.dispose();
   const key = new DirectionalLight(0xfff6ec, 3.2);
-  key.position.set(-2.2, 3, 2.6);
+  key.position.set(2.2, 3, -2.6);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   key.shadow.camera.left = key.shadow.camera.bottom = -0.75;
-  key.shadow.camera.right = key.shadow.camera.top = 0.75;
+  key.shadow.camera.right = 0.75;
+  key.shadow.camera.top = 1.1;
   key.shadow.camera.near = 0.5;
   key.shadow.camera.far = 8;
   key.shadow.bias = -0.0004;
@@ -190,24 +117,38 @@ export function mountPrinter(o: PrinterOptions) {
   key.shadow.radius = 3;
   scene.add(key);
   const rim = new DirectionalLight(0xdfe8ff, 1.3);
-  rim.position.set(2.5, 1.5, -2);
+  rim.position.set(-2.5, 1.5, 2);
   scene.add(rim);
+  const floor = new Mesh(new PlaneGeometry(3, 3), new ShadowMaterial({ opacity: 0.09 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
 
   const camera = new PerspectiveCamera(24, 1, 0.01, 100);
-  /** holds the model, centred on its middle, at its fixed angle */
-  const rig = new Group();
-  rig.rotation.set(BASE_PITCH, BASE_YAW, 0);
-  scene.add(rig);
-
-  let mixer: AnimationMixer | null = null;
-  let printAction: AnimationAction | null = null;
+  const resolution = new Vector2();
+  const gtao = new GTAOPass(scene, camera, 1, 1);
+  gtao.output = GTAOPass.OUTPUT.Off;
+  gtao.updateGtaoMaterial({ radius: 0.045, thickness: 0.12, distanceExponent: 1.5, samples: 16 });
   let ready = false;
-  let dist = 1;
+  let zoom = 0;
+  let target = 0;
+  const frameRobot = () => {
+    const t = zoom * zoom * (3 - 2 * zoom);
+    const angle = 0.55 - 0.53 * t;
+    // Follow the trailing edge just enough to keep the entire receipt in frame.
+    const y = 0.50 + (0.31 - 0.105 * fed) * t;
+    const z = -0.19 * t;
+    // Interpolate distance geometrically for a steady apparent change in size.
+    const closeDistance = Math.max(0.36, 0.30 / camera.aspect) + 0.39 * fed * fed;
+    const distance = 2.85 * Math.pow(closeDistance / 2.85, t);
+    camera.position.set(Math.sin(angle) * distance, y + 0.12 - 0.09 * t, z - Math.cos(angle) * distance);
+    camera.lookAt(0, y, z);
+  };
 
   // ── The receipt strip: a grid whose rows each carry a fixed line of the receipt (so the
   // picture stays put on the paper) and move along the paper's path as it feeds
   const path: { y: number; z: number }[] = [];
-  const STEP = 0.002;
+  const STEP = 0.0008;
   {
     let y = EXIT.y + Math.cos(ANGLE_START) * INSIDE;
     let z = EXIT.z + Math.sin(ANGLE_START) * INSIDE;
@@ -266,7 +207,7 @@ export function mountPrinter(o: PrinterOptions) {
     m.receiveShadow = true;
   });
   paper.visible = false;
-  rig.add(paper);
+  scene.add(paper);
   /** lays the paper out with `fed` (0–1) of the receipt out of the slot */
   const feedTo = (fed: number) => {
     // fully printed, the top stops HELD short of the slot: the receipt stays in the rollers
@@ -284,82 +225,54 @@ export function mountPrinter(o: PrinterOptions) {
     paperGeo.computeVertexNormals();
     paperGeo.computeBoundingSphere();
   };
-  let fed = 1;
-  let feeding = false;
-  const spinners: { pivot: Object3D; speed: number }[] = [];
-  /** seconds since this print started (the drive's speed ramps with it) */
-  let printing = 0;
-
-  // The printer is framed in the host; the canvas runs on below it to the bottom of the
-  // block (the host's positioned parent), so the hanging receipt isn't cut off mid-block
+  let fed = 0;
+  let feedTarget = 0;
   const size = () => {
     const w = o.host.clientWidth || 1;
     const h = o.host.clientHeight || 1;
-    const parent = o.host.offsetParent as HTMLElement | null;
-    const below = parent ? Math.max(0, parent.clientHeight - (o.host.offsetTop + h)) : 0;
-    canvas.style.height = `${h + below}px`;
     renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-    renderer.setSize(w, h + below, false);
+    renderer.setSize(w, h, false);
+    renderer.getDrawingBufferSize(resolution);
+    gtao.setSize(Math.ceil(resolution.x / 2), Math.ceil(resolution.y / 2));
     camera.aspect = w / h;
-    camera.setViewOffset(w, h, 0, 0, w, h + below);
     camera.updateProjectionMatrix();
   };
 
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  loader.load(
-    MODEL,
-    (gltf) => {
-      const model = gltf.scene;
-      // centre it and scale it to 1 unit tall
-      const box = new Box3().setFromObject(model);
-      const c = box.getCenter(new Vector3());
-      const s = box.getSize(new Vector3());
-      const unit = 1 / Math.max(s.y, 1e-6);
-      model.position.sub(c);
-      const holder = new Group();
-      holder.add(model);
-      holder.scale.setScalar(unit);
-      rig.add(holder);
-      // no paper out to start with: the model's own receipt is hidden for good
-      model.getObjectByName('Receipt_Strip')?.removeFromParent();
-      // shadows and surface grain on every part
-      const seen = new Set<Material>();
-      model.traverse((obj: Object3D) => {
-        const m = obj as Mesh;
-        if (!m.isMesh) return;
-        m.castShadow = true;
-        m.receiveShadow = true;
-        // softer edges: shading blends across every edge shallower than SOFTEN, so
-        // chamfers and the facets of round parts read as rounded (the shapes stay as modelled)
-        if (!m.morphTargetInfluences) m.geometry = toCreasedNormals(m.geometry, SOFTEN);
-        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-          if (seen.has(mat) || /^LED/.test(mat.name)) continue;
-          seen.add(mat);
-          addGrain(mat);
+  new GLTFLoader().load(
+    ROBOT_MODEL,
+    ({ scene: model }) => {
+      const grain = shellGrain();
+      model.traverse((part) => {
+        if (part instanceof Mesh) {
+          part.castShadow = true;
+          part.receiveShadow = true;
+          const material = part.material;
+          if (material instanceof MeshStandardMaterial && material.name === 'Chassis_PBR') {
+            material.bumpMap = grain;
+            material.bumpScale = 0.000075;
+            material.onBeforeCompile = (shader) => {
+              shader.uniforms.contactAO = { value: gtao.pdRenderTarget.texture };
+              shader.uniforms.contactResolution = { value: resolution };
+              shader.fragmentShader = `
+                uniform sampler2D contactAO;
+                uniform vec2 contactResolution;
+                ${shader.fragmentShader}
+              `.replace('#include <roughnessmap_fragment>', `
+                #include <roughnessmap_fragment>
+                float grain = texture2D(bumpMap, vBumpMapUv).r - 0.5;
+                roughnessFactor = clamp(roughnessFactor + grain * 0.14, 0.04, 1.0);
+                diffuseColor.rgb *= 1.0 + grain * 0.09;
+              `).replace('#include <aomap_fragment>', `
+                #include <aomap_fragment>
+                float occlusion = texture2D(contactAO, gl_FragCoord.xy / contactResolution).r;
+                reflectedLight.indirectDiffuse *= mix(1.0, occlusion, 0.9);
+                reflectedLight.indirectSpecular *= mix(1.0, occlusion, 0.65);
+              `);
+            };
+          }
         }
       });
-      for (const name of Object.keys(SPIN)) {
-        const pivot = model.getObjectByName(name);
-        if (pivot) spinners.push({ pivot, speed: SPIN[name] });
-      }
-      // the camera backs off until the printer fills `fill` of the height
-      const fill = o.fill ?? 1.55;
-      const radius = (Math.max(s.x, s.y, s.z) * unit) / 2;
-      dist = (0.5 / fill / Math.tan((camera.fov * Math.PI) / 360)) + radius;
-      camera.position.set(0, 0, dist);
-      camera.lookAt(0, 0, 0);
-
-      // from the model's Print animation only the button press is kept (the drive train
-      // turns below, faster than the animation turns it)
-      const clip = gltf.animations.find((a) => a.name === 'Print') ?? gltf.animations[0];
-      if (clip) {
-        clip.tracks = clip.tracks.filter((t) => t.name.startsWith('PrintButton'));
-        clip.resetDuration();
-        mixer = new AnimationMixer(model);
-        printAction = mixer.clipAction(clip);
-        printAction.setLoop(LoopOnce, 1);
-      }
+      scene.add(model);
       ready = true;
       o.host.appendChild(canvas);
       size();
@@ -376,16 +289,20 @@ export function mountPrinter(o: PrinterOptions) {
 
   const clock = new Clock();
   const draw = (dt: number) => {
-    mixer?.update(dt);
-    if (feeding) {
-      printing += dt;
-      // the drive spins up, runs, and coasts to a stop as the paper finishes
-      const speed = Math.min(1, printing / SPIN_RAMP, Math.max(0, (FEED - printing) / SPIN_RAMP));
-      for (const s of spinners) s.pivot.rotation.x += s.speed * speed * dt;
-      fed = Math.min(1, fed + dt / FEED);
+    const delta = Math.min(Math.abs(target - zoom), dt / 0.95);
+    zoom += Math.sign(target - zoom) * delta;
+    if (fed !== feedTarget) {
+      const duration = feedTarget < fed ? 0.8 : FEED_SECONDS;
+      const step = Math.min(Math.abs(feedTarget - fed), dt / duration);
+      fed = reducedMotion ? feedTarget : fed + Math.sign(feedTarget - fed) * step;
       feedTo(fed);
-      if (fed >= 1) feeding = false;
+      paper.visible = fed > 0;
     }
+    frameRobot();
+    // Only the normal/depth and AO passes are needed. The chassis samples AO directly.
+    // @ts-expect-error With output Off, GTAOPass does not use the composer buffers.
+    gtao.render(renderer, null, null);
+    renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   };
 
@@ -395,9 +312,8 @@ export function mountPrinter(o: PrinterOptions) {
   const loop = () => {
     raf = 0;
     if (!ready || !visible || document.hidden) return;
-    draw(Math.min(0.05, clock.getDelta()));
-    // still: keep drawing only while a receipt prints
-    if (feeding || printAction?.isRunning()) raf = requestAnimationFrame(loop);
+    draw(clock.getDelta());
+    if (fed !== feedTarget || zoom !== target) raf = requestAnimationFrame(loop);
   };
   const run = () => {
     if (raf || !ready || !visible || document.hidden) return;
@@ -415,42 +331,94 @@ export function mountPrinter(o: PrinterOptions) {
     draw(0);
   }).observe(o.host);
 
-  const handle = {
-    /** feeds `receipt` (a canvas) out of the slot, its bottom first */
-    print(receipt: HTMLCanvasElement) {
-      const old = [paperFront.map, paperFront.alphaMap];
-      const map = new CanvasTexture(receipt);
-      map.colorSpace = SRGBColorSpace;
-      map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      // the cut-out: white where the receipt is, black around it (from its transparency)
-      const cut = document.createElement('canvas');
-      cut.width = receipt.width / 2;
-      cut.height = receipt.height / 2;
-      const cx = cut.getContext('2d')!;
-      cx.drawImage(receipt, 0, 0, cut.width, cut.height);
-      cx.globalCompositeOperation = 'source-in';
-      cx.fillStyle = '#fff';
-      cx.fillRect(0, 0, cut.width, cut.height);
-      cx.globalCompositeOperation = 'destination-over';
-      cx.fillStyle = '#000';
-      cx.fillRect(0, 0, cut.width, cut.height);
-      const alpha = new CanvasTexture(cut);
-      paperFront.map = map;
-      paperFront.emissiveMap = map;
-      for (const m of [paperFront, paperBack, paperDepth]) {
-        m.alphaMap = alpha;
-        m.needsUpdate = true;
+  function setReceipt(receipt: HTMLCanvasElement) {
+    const old = [paperFront.map, paperFront.alphaMap];
+    const map = new CanvasTexture(receipt);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    // the cut-out: white where the receipt is, black around it (from its transparency)
+    const cut = document.createElement('canvas');
+    cut.width = receipt.width / 2;
+    cut.height = receipt.height / 2;
+    const cx = cut.getContext('2d')!;
+    cx.drawImage(receipt, 0, 0, cut.width, cut.height);
+    cx.globalCompositeOperation = 'source-in';
+    cx.fillStyle = '#fff';
+    cx.fillRect(0, 0, cut.width, cut.height);
+    cx.globalCompositeOperation = 'destination-over';
+    cx.fillStyle = '#000';
+    cx.fillRect(0, 0, cut.width, cut.height);
+    const alpha = new CanvasTexture(cut);
+    paperFront.map = map;
+    paperFront.emissiveMap = map;
+    for (const m of [paperFront, paperBack, paperDepth]) {
+      m.alphaMap = alpha;
+      m.needsUpdate = true;
+    }
+    old.forEach((t) => t?.dispose());
+  }
+
+  // One draft texture serves every keystroke. Keep the personal details and
+  // confirmation number off the paper until the server accepts the submission.
+  let draft: Promise<HTMLCanvasElement> | undefined;
+  let showingDraft = false;
+  let revision = 0;
+  const updateFocus = () => {
+    const step = o.block.dataset.step;
+    target = step === 'start' && !o.block.querySelector('.is-copied') ? 0 : 1;
+    if (reducedMotion) zoom = target;
+    if (step === 'start') {
+      revision++;
+      feedTarget = 0;
+    } else if (step !== 'done' && step !== 'sent') {
+      const current = ++revision;
+      const progress = receiptProgress(o.block, step);
+      if (showingDraft || !progress) {
+        feedTarget = progress;
+      } else {
+        draft ??= drawReceipt({ name: '', services: [] });
+        draft.then((canvas) => {
+          if (revision !== current) return;
+          setReceipt(canvas);
+          showingDraft = true;
+          feedTarget = progress;
+          run();
+        }).catch(() => { draft = undefined; });
       }
-      old.forEach((t) => t?.dispose());
-      fed = 0;
-      printing = 0;
-      feedTo(0);
-      paper.visible = true;
-      feeding = true;
-      printAction?.reset().play();
-      sfx('print', FEED);
+    }
+    run();
+  };
+  const observer = new MutationObserver(updateFocus);
+  observer.observe(o.block, { attributes: true, attributeFilter: ['data-step'] });
+  const copy = o.block.querySelector('[data-copy]');
+  if (copy) observer.observe(copy, { attributes: true, attributeFilter: ['class'] });
+  o.block.addEventListener('input', updateFocus);
+  updateFocus();
+
+  return {
+    async print(data: ReceiptData) {
+      const current = ++revision;
+      const receipt = await drawReceipt(data);
+      if (current !== revision) return;
+      setReceipt(receipt);
+      showingDraft = false;
+      feedTarget = 1;
+      sfx('print', (1 - fed) * FEED_SECONDS);
       run();
     },
   };
-  return handle;
+}
+
+// The bottom of the paper comes out first. Reserve the top for the final receipt.
+function receiptProgress(block: HTMLElement, step: string | undefined) {
+  if (step === 'mission') return 0.53 + 0.025 * block.querySelectorAll('[name=services]:checked').length;
+  const input = block.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-active] .contact__input');
+  const length = input?.value.trim().length ?? 0;
+  switch (step) {
+    case 'name': return length ? 0.19 + Math.min(0.1, length * 0.012) : 0;
+    case 'email': return 0.31 + Math.min(0.1, length * 0.006);
+    case 'company': return 0.43 + Math.min(0.08, length * 0.01);
+    case 'message': return length ? 0.2 + Math.min(0.38, length * 0.006) : 0;
+    default: return 0;
+  }
 }
