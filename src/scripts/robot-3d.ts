@@ -14,7 +14,6 @@ import {
   ACESFilmicToneMapping,
   CustomBlending,
   DirectionalLight,
-  HemisphereLight,
   MeshBasicMaterial,
   PMREMGenerator,
   OneFactor,
@@ -224,14 +223,14 @@ export function mountRobot(o: RobotOptions) {
   const scene = new Scene();
   // The camera sees the robot from behind. Put the projection screen on +Z,
   // ahead of its face, with only a little bounced light in the auditorium.
-  const screen = new DirectionalLight(0xffffff, 2.4 * Math.PI);
-  screen.position.set(-0.3, 1.15, 2.4);
-  scene.add(screen, new HemisphereLight(0xdce7ff, 0x25212b, 0.24));
+  const screen = new DirectionalLight(0xffffff, 1.15 * Math.PI);
+  screen.position.set(0, 0, 2.4);
+  scene.add(screen);
 
   // A wide luminous rectangle gives the visor and metal their screen reflection.
   const reflections = new Scene();
-  const panel = new ThreeMesh(new PlaneGeometry(6.4, 3.2), new MeshBasicMaterial());
-  panel.position.set(0, 1.35, 2.1);
+  const panel = new ThreeMesh(new PlaneGeometry(5.2, 1.6), new MeshBasicMaterial());
+  panel.position.set(0, -0.2, 2.8);
   panel.lookAt(0, 0, 0);
   reflections.add(panel);
   const pmrem = new PMREMGenerator(renderer);
@@ -308,7 +307,7 @@ export function mountRobot(o: RobotOptions) {
     const want = (!reduced && o.screenColor?.()) || IDLE;
     for (let i = 0; i < 3; i++) tint[i] += (want[i] - tint[i]) * 0.03;
     screen.color.setRGB(...tint);
-    scene.environmentIntensity = 2.2 * Math.max(...tint);
+    scene.environmentIntensity = 0.75 * Math.max(...tint);
     if (beam) {
       beam.uniforms.uTime.value = s;
       beam.uniforms.uGlow.value = 0.04 + 0.96 * blinkLevel(s);

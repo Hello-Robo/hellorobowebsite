@@ -39,7 +39,7 @@ const SERVICE_NAMES: Record<string, string> = {
 };
 
 export interface ReceiptData {
-  number?: number;
+  number: number;
   message?: boolean;
   name: string;
   company?: string;
@@ -93,12 +93,10 @@ export async function drawReceipt(data: ReceiptData): Promise<HTMLCanvasElement>
   await Promise.all([loadFonts(), loadStamp()]);
   const img = await loadStamp();
   const canvas = document.createElement('canvas');
-  const draft = data.number === undefined;
-  const scale = draft ? 1 : SCALE;
-  canvas.width = W * scale;
-  canvas.height = H * scale;
+  canvas.width = W * SCALE;
+  canvas.height = H * SCALE;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(scale, scale);
+  ctx.scale(SCALE, SCALE);
 
   // paper: its outline, everything else clipped to it
   const paper = new Path2D(OUTLINE);
@@ -176,17 +174,16 @@ export async function drawReceipt(data: ReceiptData): Promise<HTMLCanvasElement>
   small('INFO@HELLOROBO.CO', C, 340, 'center');
   small('NEW YORK, NY', C, 356, 'center');
   stars(391);
-  small(draft ? 'DRAFT' : '受付完了 / SUBMISSION COMPLETE', 15, 434);
+  small('受付完了 / SUBMISSION COMPLETE', 15, 434);
   small(stampDate(data.date ?? new Date()), 530, 434, 'right');
 
   text(data.message ? 'Quick word' : name, { x: C, top: 510, size: 100, font: 'merchant', color: RED, align: 'center', track: 5, maxW: 514 });
   if (data.company?.trim()) text(data.company.trim(), { x: C, top: 584, size: 50, font: 'merchant', color: RED, align: 'center', track: 2.5, maxW: 514 });
   dashed(638);
-  small(draft || data.message ? 'HELLO ROBO' : 'SELECTED SERVICES', C, 658, 'center');
+  small(data.message ? 'HELLO ROBO' : 'SELECTED SERVICES', C, 658, 'center');
   dashed(692);
   let services = data.services.length ? data.services.map((s) => SERVICE_NAMES[s] ?? s.toUpperCase()) : ['TO BE DISCUSSED'];
   if (data.message) services = ['MESSAGE RECEIVED'];
-  if (draft) services = ['IN PROGRESS'];
   services.slice(0, 3).forEach((s, i) => {
     const top = 717 + i * 49;
     small(data.services.length ? '1X' : '—', 15, top, 'left', RED);
@@ -207,7 +204,7 @@ export async function drawReceipt(data: ReceiptData): Promise<HTMLCanvasElement>
   next.forEach((line, i) =>
     text(line, { x: C, top: 931 + i * (loaded.merchant ? 21 : nextSize * 1.25), size: nextSize, font: 'merchant', align: 'center', track: 1.5 * k, lineH: 36 }),
   );
-  if (!draft) small('人間が確認します / HUMAN REVIEW PENDING', C, 1005, 'center');
+  small('人間が確認します / HUMAN REVIEW PENDING', C, 1005, 'center');
 
   // the studio stamp (Figma: 571×250 frame at -16, 1070; the picture overflows it a little)
   if (img) {
@@ -219,9 +216,9 @@ export async function drawReceipt(data: ReceiptData): Promise<HTMLCanvasElement>
     ctx.restore();
   }
 
-  const greeting = draft ? 'HELLO ROBO' : data.message ? 'Thanks for saying hi!' : `***Thanks, ${first}***`;
+  const greeting = data.message ? 'Thanks for saying hi!' : `***Thanks, ${first}***`;
   text(greeting, { x: C, top: 1361, size: 50, font: 'merchant', color: RED, align: 'center', track: 2.5, maxW: 514 });
-  small(draft ? 'DRAFT / NOT SENT' : 'KEEP THIS RECEIPT. OR DON’T. WE HAVE A COPY.', C, 1410, 'center');
+  small('KEEP THIS RECEIPT. OR DON’T. WE HAVE A COPY.', C, 1410, 'center');
   dashed(1453);
 
   // barcode

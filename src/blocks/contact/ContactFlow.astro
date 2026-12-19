@@ -184,7 +184,7 @@ const services = [
   <div class="contact__bg" aria-hidden="true">
     <div class="contact__log contact__log--a" data-log="a"></div>
     <div class="contact__log contact__log--b" data-log="b"></div>
-    <div class="contact__printer-3d" data-printer-3d></div>
+    <div class="contact__printer-3d" data-printer-3d><span class="contact__robot-frame" aria-hidden="true"></span></div>
   </div>
 
   <!-- Start: three ways in -->
@@ -203,8 +203,6 @@ const services = [
         <span class="t-body"><span data-copy-label>Just wanna copy email</span><img class="contact__smiley" src="/images/contact/start-email-smiley.svg" alt="" width="36" height="27" loading="lazy" /></span>
         <span class="contact__card-email t-body">{studio.email}</span>
         <img class="contact__card-sticker" src="/images/contact/start-email.svg" alt="" width="152" height="66" style="--x: 244; --y: 65; --w: 152; --mx: 223; --my: 49; --mw: 132" loading="lazy" />
-        <!-- "Email copied" (10419:6147): a pixel dinosaur runs along the card -->
-        <span class="contact__dino" aria-hidden="true"><img src="/images/contact/dino.svg" alt="" width="22" height="28" /></span>
       </button>
     </div>
   </div>
@@ -283,6 +281,7 @@ const services = [
   // Each block's printer, once it's up, so a sent brief can print its receipt
   type Printer = NonNullable<ReturnType<typeof import('../../scripts/printer-3d').mountPrinter>>;
   const printers = new WeakMap<HTMLElement, Printer>();
+  const pendingReceipts = new WeakMap<HTMLElement, Parameters<Printer['print']>[0]>();
   for (const host of document.querySelectorAll<HTMLElement>('[data-printer-3d]')) {
     const block = host.closest<HTMLElement>('.contact');
     if (!block) continue;
@@ -293,7 +292,13 @@ const services = [
         import('../../scripts/printer-3d')
           .then(({ mountPrinter }) => {
             const printer = mountPrinter({ host, block, className: 'contact__printer-canvas' });
-            if (printer) printers.set(block, printer);
+            if (!printer) return;
+            printers.set(block, printer);
+            const pending = pendingReceipts.get(block);
+            if (pending && ['done', 'sent'].includes(block.dataset.step ?? '')) {
+              printer.print(pending).catch(() => {});
+            }
+            pendingReceipts.delete(block);
           })
           .catch(() => {});
       },
@@ -641,61 +646,11 @@ const services = [
       }),
     );
 
-    // "Just wanna copy email": puts the address on the clipboard, the card says "Email
-    // copied" while the pixel dinosaur runs across it once — on the way it jumps and bumps
-    // the address from below (Mario and the block): the address hops and turns orange, the
-    // dinosaur lands and runs on, out past the card's edge. Then the card is back
-    const RUN = 1800;
+    // Copying the address has only a text confirmation.
     root.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((btn) => {
       const label = btn.querySelector<HTMLElement>('[data-copy-label]');
       const text = label?.textContent;
-      const dino = btn.querySelector<HTMLElement>('.contact__dino');
-      const address = btn.querySelector<HTMLElement>('.contact__card-email');
       let timer = 0;
-      let bumpTimer = 0;
-      let moves: Animation[] = [];
-      const run = () => {
-        moves.forEach((a) => a.cancel());
-        moves = [];
-        clearTimeout(bumpTimer);
-        address?.classList.remove('is-bumped');
-        if (!dino || !address) return;
-        if (reduced) return address.classList.add('is-bumped');
-        // measured from where the dinosaur starts (bottom left): how far it runs, where the
-        // address's middle is along the way, and how high it jumps to touch its underside
-        const card = btn.getBoundingClientRect();
-        const d = dino.getBoundingClientRect();
-        const a = address.getBoundingClientRect();
-        // all the way out past the card's right edge: the card clips it, so it runs off and hides
-        const dist = card.right - d.left;
-        const hit = Math.min(0.8, Math.max(0.1, (a.left + a.width * 0.45 - (d.left + d.width / 2)) / dist));
-        const jump = a.bottom - d.top + 1; // px, negative: up
-        // pixel steps, like the sprite
-        moves.push(dino.animate([{ translate: '0 0' }, { translate: `${dist}px 0` }], { duration: RUN, easing: 'steps(24)', fill: 'both' }));
-        moves.push(
-          dino.animate(
-            [
-              { offset: 0, transform: 'none', easing: 'steps(1)' },
-              { offset: hit - 0.09, transform: 'none', easing: 'steps(1)' },
-              { offset: hit - 0.045, transform: `translateY(${jump * 0.6}px)`, easing: 'steps(1)' },
-              { offset: hit, transform: `translateY(${jump}px)`, easing: 'steps(1)' },
-              { offset: hit + 0.045, transform: `translateY(${jump * 0.6}px)`, easing: 'steps(1)' },
-              { offset: hit + 0.09, transform: 'none', easing: 'steps(1)' },
-              { offset: 1, transform: 'none' },
-            ],
-            // the pixel steps inside each part of the jump (an easing here would step the whole run)
-            { duration: RUN, fill: 'both' },
-          ),
-        );
-        // the bump: the address hops up a little as the head hits it, and stays orange
-        moves.push(
-          address.animate(
-            [{ transform: 'none', easing: 'steps(1)' }, { transform: 'translateY(-0.22em)', easing: 'steps(1)' }, { transform: 'none' }],
-            { duration: 240, delay: RUN * hit },
-          ),
-        );
-        bumpTimer = window.setTimeout(() => address.classList.add('is-bumped'), RUN * hit);
-      };
       btn.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(btn.dataset.copy!);
@@ -705,18 +660,10 @@ const services = [
           return;
         }
         if (label) label.textContent = 'Email copied';
-        // a second click restarts the run
-        btn.classList.remove('is-copied');
-        void btn.offsetWidth;
-        btn.classList.add('is-copied');
-        run();
         clearTimeout(timer);
         timer = window.setTimeout(() => {
           if (label) label.textContent = text!;
-          btn.classList.remove('is-copied');
-          address?.classList.remove('is-bumped');
-          moves.forEach((a) => a.cancel());
-        }, RUN + 300);
+        }, 2100);
       });
     });
 
@@ -782,14 +729,17 @@ const services = [
         const reply = await res.json().catch(() => null);
         if (!res.ok) throw new Error(reply?.error ?? 'Something went wrong');
         setError(form, '');
-        printers.get(root)?.print({
+        const receipt = {
           number: Number(reply?.number) || 0,
           message: type === 'message',
           name: String(body.name ?? ''),
           company: String(body.company ?? ''),
           services: Array.isArray(body.services) ? body.services : [],
-        }).catch(() => {});
+        };
         go(type === 'message' ? 'sent' : 'done');
+        const printer = printers.get(root);
+        if (printer) printer.print(receipt).catch(() => {});
+        else pendingReceipts.set(root, receipt);
         sfx('success');
         // the done screen's log has used the answers; the forms are cleared
         // once the block has gone back to its first screen
@@ -903,7 +853,17 @@ const services = [
 
   .contact__printer-3d {
     position: absolute;
+    inset: 0;
+  }
+  .contact__robot-frame {
+    position: absolute;
     inset: 0 0 0 50%;
+  }
+  @media (max-width: 1023px) {
+    .contact__robot-frame {
+      inset: var(--robot-top) 0 auto;
+      height: var(--robot-height);
+    }
   }
   .contact__printer-3d :global(.contact__printer-canvas) {
     display: block;
@@ -1116,46 +1076,8 @@ const services = [
     pointer-events: none;
     transition: filter 0.25s ease;
   }
-  /* the white stickers, smiley and dinosaur are drawn black on the grey (the orange
-     "Start a project" one stays as it is) */
-  .contact__card:not(.contact__card--light) :is(.contact__card-sticker, .contact__smiley),
-  .contact__dino img {
+  .contact__card:not(.contact__card--light) :is(.contact__card-sticker, .contact__smiley) {
     filter: invert(1);
-  }
-  /* Email copied: the stickers step aside and the dinosaur runs along the bottom of the card,
-     in pixel steps, jumping to bump the address (the run and the jump: the script) */
-  .contact__card--copy.is-copied :is(.contact__card-sticker, .contact__smiley) {
-    opacity: 0;
-  }
-  .contact__dino {
-    position: absolute;
-    left: calc(22 * var(--px));
-    bottom: calc(18 * var(--px));
-    width: calc(22 * var(--px));
-    min-width: 18px;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .contact__dino img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .contact__card--copy.is-copied .contact__dino {
-    opacity: 1;
-  }
-  .contact__card--copy.is-copied .contact__dino img {
-    animation: contact-dino-legs 0.16s steps(1) infinite;
-  }
-  /* a 1px bob every other step reads as running legs */
-  @keyframes contact-dino-legs {
-    50% {
-      translate: 0 -1px;
-    }
-  }
-  .contact__card--copy .contact__card-sticker,
-  .contact__card--copy .contact__smiley {
-    transition: opacity 0.25s ease;
   }
   /* the address on the second line, a step quieter than the label (opacity, so it follows the
      card's text colour on hover) */
@@ -1165,11 +1087,6 @@ const services = [
     transition:
       color 0.15s steps(2),
       opacity 0.15s steps(2);
-  }
-  /* bumped by the dinosaur */
-  .contact__card-email.is-bumped {
-    color: var(--color-orange);
-    opacity: 1;
   }
   .contact__smiley {
     display: inline-block;
@@ -1386,9 +1303,7 @@ const services = [
 
     /* Stack the scene above the controls on narrow screens. */
     .contact__printer-3d {
-      inset: var(--robot-top) 0 auto;
-      height: var(--robot-height);
-      mask-image: linear-gradient(black 90%, transparent);
+      mask-image: linear-gradient(black calc(var(--robot-top) + var(--robot-height) - 12px), transparent calc(var(--robot-top) + var(--robot-height) + 12px));
     }
     /* error text a step under the 16px field text, as 18 is under 20 on desktop */
     .contact__error {
@@ -1428,10 +1343,6 @@ const services = [
       right: 14px;
       bottom: 12px;
       width: calc(var(--w) * 0.72px);
-    }
-    .contact__dino {
-      left: 16px;
-      bottom: 16px;
     }
     .contact__smiley {
       width: 32px;
