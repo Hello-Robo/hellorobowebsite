@@ -227,6 +227,7 @@ export function mountPrinter(o: PrinterOptions) {
   };
   let fed = 0;
   let feedTarget = 0;
+  const frame = o.host.querySelector<HTMLElement>('.contact__robot-frame')!;
   const size = () => {
     const w = o.host.clientWidth || 1;
     const h = o.host.clientHeight || 1;
@@ -234,8 +235,10 @@ export function mountPrinter(o: PrinterOptions) {
     renderer.setSize(w, h, false);
     renderer.getDrawingBufferSize(resolution);
     gtao.setSize(Math.ceil(resolution.x / 2), Math.ceil(resolution.y / 2));
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    // Project beyond the original camera frame so the shoulders can extend
+    // into the rest of the contact section without a hard column edge.
+    camera.setViewOffset(frame.offsetWidth || w, frame.offsetHeight || h,
+      -frame.offsetLeft, -frame.offsetTop, w, h);
   };
 
   new GLTFLoader().load(
@@ -292,9 +295,7 @@ export function mountPrinter(o: PrinterOptions) {
     const delta = Math.min(Math.abs(target - zoom), dt / 0.95);
     zoom += Math.sign(target - zoom) * delta;
     if (fed !== feedTarget) {
-      const duration = feedTarget < fed ? 0.8 : FEED_SECONDS;
-      const step = Math.min(Math.abs(feedTarget - fed), dt / duration);
-      fed = reducedMotion ? feedTarget : fed + Math.sign(feedTarget - fed) * step;
+      fed = reducedMotion ? feedTarget : Math.min(feedTarget, fed + dt / FEED_SECONDS);
       feedTo(fed);
       paper.visible = fed > 0;
     }
@@ -358,41 +359,20 @@ export function mountPrinter(o: PrinterOptions) {
     old.forEach((t) => t?.dispose());
   }
 
-  // One draft texture serves every keystroke. Keep the personal details and
-  // confirmation number off the paper until the server accepts the submission.
-  let draft: Promise<HTMLCanvasElement> | undefined;
-  let showingDraft = false;
   let revision = 0;
   const updateFocus = () => {
     const step = o.block.dataset.step;
-    target = step === 'start' && !o.block.querySelector('.is-copied') ? 0 : 1;
+    target = step === 'start' ? 0 : 1;
     if (reducedMotion) zoom = target;
-    if (step === 'start') {
+    if (step !== 'done' && step !== 'sent') {
       revision++;
-      feedTarget = 0;
-    } else if (step !== 'done' && step !== 'sent') {
-      const current = ++revision;
-      const progress = receiptProgress(o.block, step);
-      if (showingDraft || !progress) {
-        feedTarget = progress;
-      } else {
-        draft ??= drawReceipt({ name: '', services: [] });
-        draft.then((canvas) => {
-          if (revision !== current) return;
-          setReceipt(canvas);
-          showingDraft = true;
-          feedTarget = progress;
-          run();
-        }).catch(() => { draft = undefined; });
-      }
+      feedTarget = fed = 0;
+      paper.visible = false;
     }
     run();
   };
   const observer = new MutationObserver(updateFocus);
   observer.observe(o.block, { attributes: true, attributeFilter: ['data-step'] });
-  const copy = o.block.querySelector('[data-copy]');
-  if (copy) observer.observe(copy, { attributes: true, attributeFilter: ['class'] });
-  o.block.addEventListener('input', updateFocus);
   updateFocus();
 
   return {
@@ -401,24 +381,9 @@ export function mountPrinter(o: PrinterOptions) {
       const receipt = await drawReceipt(data);
       if (current !== revision) return;
       setReceipt(receipt);
-      showingDraft = false;
       feedTarget = 1;
       sfx('print', (1 - fed) * FEED_SECONDS);
       run();
     },
   };
-}
-
-// The bottom of the paper comes out first. Reserve the top for the final receipt.
-function receiptProgress(block: HTMLElement, step: string | undefined) {
-  if (step === 'mission') return 0.53 + 0.025 * block.querySelectorAll('[name=services]:checked').length;
-  const input = block.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-active] .contact__input');
-  const length = input?.value.trim().length ?? 0;
-  switch (step) {
-    case 'name': return length ? 0.19 + Math.min(0.1, length * 0.012) : 0;
-    case 'email': return 0.31 + Math.min(0.1, length * 0.006);
-    case 'company': return 0.43 + Math.min(0.08, length * 0.01);
-    case 'message': return length ? 0.2 + Math.min(0.38, length * 0.006) : 0;
-    default: return 0;
-  }
 }
