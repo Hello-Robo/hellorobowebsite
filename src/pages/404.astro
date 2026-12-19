@@ -12,8 +12,7 @@
  * with --px); the two bottom rows run past the right edge, as drawn. Phones get the same
  * rows laid out as flex rows (fewer numerals per row), the robot under them.
  *
- * The robot (Figma 10542:2200, the transparent source image) is its own slot: swap
- * src/assets/404/robot.png freely; the layout only fixes its width (350) and feet line.
+ * The still is rendered from the home hero model with the head angled up.
  */
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
@@ -75,9 +74,8 @@ const rows: Row[] = [
       ))}
     </div>
 
-    {/* Placeholder robot (Figma "robot", 350×552 at 719/558): its own slot and asset, swap freely */}
     <div class="not-found__robot">
-      <Image src={robot} alt="" widths={[700, 1050]} sizes="(max-width: 1023px) 240px, 350px" loading="eager" fetchpriority="high" />
+      <Image src={robot} alt="" widths={[350, 514, 770, 1024]} sizes="(max-width: 1023px) 174px, 15vw" loading="eager" fetchpriority="high" />
     </div>
   </section>
 </BaseLayout>
@@ -121,11 +119,12 @@ const rows: Row[] = [
   }
   .not-found__robot {
     position: absolute;
-    left: calc(719 * var(--px));
+    left: 50%;
+    transform: translateX(-50%);
     /* anchored to the feet (Figma: 1110 of 1154, + the 200 under), so a picture of another
        height stands on the same line */
     bottom: calc(244 * var(--px));
-    width: calc(350 * var(--px));
+    width: calc(257 * var(--px));
   }
   .not-found__robot img {
     width: 100%;
@@ -188,7 +187,8 @@ const rows: Row[] = [
     }
     .not-found__robot {
       position: static;
-      width: 240px;
+      transform: none;
+      width: 174px;
       margin: 48px auto 0;
     }
   }

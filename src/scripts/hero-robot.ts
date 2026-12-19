@@ -6,6 +6,7 @@
  * On every device; if WebGL, the model or the picture
  * fails, the still pictures come back.
  */
+import { ROBOT_MODEL } from './robot-model';
 import { mountHeroScene } from './hero-scene';
 
 const hero = document.querySelector<HTMLElement>('.home-hero');
@@ -16,7 +17,7 @@ if (hero && slot) {
   mountHeroScene({
     host: slot,
     className: 'home-hero__robot-canvas',
-    modelUrl: '/models/robot-ts.glb',
+    modelUrl: ROBOT_MODEL,
     bgUrl: background,
     config,
     label: 'Hello Robo service robot',

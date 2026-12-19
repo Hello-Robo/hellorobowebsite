@@ -7,9 +7,8 @@
  * 01–03) · 10419:276 (mission) · 10419:3537 (done) · 10412:2490 / 2602 (error states) ·
  * 10419:6147 (email copied) · 10419:6404 / 6622 (quick word, sent) ·
  * mobile 10419:5894 (cover) / 10419:5961 (start).
- * Screens switch in place (data-step on the block); one printer stands still on the right
- * (a placeholder for now) and the faint mono "system log" behind it retypes itself with new words on every screen — partly built
- * from the site's projects / episodes, partly from what the visitor has typed so far.
+ * The robot turns its back to the camera. Each contact choice brings its
+ * backpack into view, and a project brief prints from the rollers.
  * `embedded` = the pre-footer block on every page: opens straight on the start screen (the
  * three ways in show right away), never touches the URL.
  * On /contact it starts there too and keeps the step in the URL hash (so Back works).
@@ -185,8 +184,6 @@ const services = [
   <div class="contact__bg" aria-hidden="true">
     <div class="contact__log contact__log--a" data-log="a"></div>
     <div class="contact__log contact__log--b" data-log="b"></div>
-    <!-- Desktop: the RCPT-01 printer as a live 3D model (src/scripts/printer-3d.ts); nothing
-         shows there if WebGL or the model fails -->
     <div class="contact__printer-3d" data-printer-3d></div>
   </div>
 
@@ -277,26 +274,26 @@ const services = [
 <script>
   import { sfx } from '../../scripts/sound';
   import { blinkLogo } from '../../scripts/robo-logo';
-  import { PHONE, isDesktop, reducedMotion } from '../../scripts/media-query';
+  import { PHONE, reducedMotion } from '../../scripts/media-query';
 
   type Group = { x: number; y: number; n?: string; lines: string[]; m?: [number, number] };
   type Logs = Record<string, { a: Group[]; b?: Group[] }>;
 
-  // The 3D printer: desktop with a mouse only, fetched once the block is near the screen.
+  // Fetch the shared robot only as the contact block approaches the viewport.
   // Each block's printer, once it's up, so a sent brief can print its receipt
-  type Printer = { print: (receipt: HTMLCanvasElement) => void };
+  type Printer = NonNullable<ReturnType<typeof import('../../scripts/printer-3d').mountPrinter>>;
   const printers = new WeakMap<HTMLElement, Printer>();
   for (const host of document.querySelectorAll<HTMLElement>('[data-printer-3d]')) {
-    if (!isDesktop()) break;
     const block = host.closest<HTMLElement>('.contact');
+    if (!block) continue;
     const near = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         near.disconnect();
         import('../../scripts/printer-3d')
           .then(({ mountPrinter }) => {
-            const printer = mountPrinter({ host, className: 'contact__printer-canvas' });
-            if (printer && block) printers.set(block, printer);
+            const printer = mountPrinter({ host, block, className: 'contact__printer-canvas' });
+            if (printer) printers.set(block, printer);
           })
           .catch(() => {});
       },
@@ -785,21 +782,13 @@ const services = [
         const reply = await res.json().catch(() => null);
         if (!res.ok) throw new Error(reply?.error ?? 'Something went wrong');
         setError(form, '');
-        // a project brief prints its receipt (desktop, once the printer is up)
-        const printer = printers.get(root);
-        if (type === 'project' && printer) {
-          import('../../scripts/receipt')
-            .then(({ drawReceipt }) =>
-              drawReceipt({
-                number: Number(reply?.number) || 1,
-                name: String(body.name ?? ''),
-                company: String(body.company ?? ''),
-                services: body.services as string[],
-              }),
-            )
-            .then((receipt) => printer.print(receipt))
-            .catch(() => {});
-        }
+        printers.get(root)?.print({
+          number: Number(reply?.number) || 0,
+          message: type === 'message',
+          name: String(body.name ?? ''),
+          company: String(body.company ?? ''),
+          services: Array.isArray(body.services) ? body.services : [],
+        }).catch(() => {});
         go(type === 'message' ? 'sent' : 'done');
         sfx('success');
         // the done screen's log has used the answers; the forms are cleared
@@ -823,6 +812,8 @@ const services = [
   /* Figma 1728×949, plain light grey (grey-100) with black text. All positions are Figma px
      (var(--px) = 1/1728 of the width) */
   .contact {
+    --action-width: max(150px, 196 * var(--px));
+    --action-gap: calc(11 * var(--px));
     --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
     position: relative;
     width: 100%;
@@ -910,20 +901,15 @@ const services = [
   }
 
 
-  /* The 3D printer: the right part of the block, behind the screens, raised 130 (its top
-     is cut off by the block's edge) */
   .contact__printer-3d {
     position: absolute;
-    left: calc(860 * var(--px));
-    top: calc(-130 * var(--px));
-    right: 0;
-    bottom: calc(130 * var(--px));
+    inset: 0 0 0 50%;
   }
-  /* (its height is set by the script: on down to the block's bottom) */
   .contact__printer-3d :global(.contact__printer-canvas) {
     display: block;
     width: 100%;
-    animation: contact-printer-in 0.8s ease both;
+    height: 100%;
+    animation: contact-printer-in 0.5s ease both;
   }
   @keyframes contact-printer-in {
     from {
@@ -962,7 +948,7 @@ const services = [
   }
 
   .contact__title {
-    width: calc(844 * var(--px));
+    width: calc(780 * var(--px));
     max-width: 100%;
   }
   .contact__lead {
@@ -1194,13 +1180,12 @@ const services = [
   }
 
   /* ── Field: label line at y 450, 680 wide; the arrow under its right end ── */
-  /* as wide as the Go back + Submit / Next pair under it: from the page margin to the
-     right edge of that button (x 247, 196 wide, at least 150px) */
+  /* Match the pair of buttons even when they reach their minimum width. */
   .contact__field {
     position: absolute;
     left: var(--space-40);
     top: calc(450 * var(--px));
-    width: calc(247 * var(--px) + max(150px, 196 * var(--px)) - var(--space-40));
+    width: calc(2 * var(--action-width) + var(--action-gap));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -1266,9 +1251,6 @@ const services = [
     width: calc(680 * var(--px));
     line-height: 1.2;
   }
-  .contact__screen--message .contact__title {
-    width: calc(1009 * var(--px));
-  }
   .contact__trap {
     position: absolute;
     left: -9999px;
@@ -1285,8 +1267,7 @@ const services = [
     display: flex;
     align-items: center;
     justify-content: space-between;
-    width: calc(196 * var(--px));
-    min-width: 150px;
+    width: var(--action-width);
     height: var(--button-height);
     padding: 0 var(--space-16);
     border: 0;
@@ -1304,7 +1285,7 @@ const services = [
     background: var(--color-grey-600);
   }
   .contact__submit {
-    left: calc(247 * var(--px));
+    left: calc(var(--space-40) + var(--action-width) + var(--action-gap));
     background: var(--color-white);
     color: var(--color-black);
   }
@@ -1364,15 +1345,17 @@ const services = [
       /* the screen's visible height (Safari's bars showing: ~660px on current iPhones). Not
          Figma's 694: taller than the screen, the block's bottom (the third card, Go back /
          Submit on the mission) sat under the Menu bar. The tallest screen needs ~610 */
-      min-height: 600px;
+      --robot-height: clamp(150px, 28svh, 310px);
+      --robot-top: 16px;
+      min-height: calc(var(--robot-top) + var(--robot-height) + 510px);
     }
     .contact__screen {
       gap: 20px;
-      padding: 40px var(--page-margin) calc(var(--page-margin) + var(--nav-height) + 16px);
+      padding: calc(var(--robot-top) + var(--robot-height) + 12px) var(--page-margin) calc(var(--page-margin) + var(--nav-height) + 16px);
     }
     /* /contact: room for the Close square at the top right */
-    .contact:not(.contact--embedded) .contact__screen {
-      padding-top: 76px;
+    .contact:not(.contact--embedded) {
+      --robot-top: 68px;
     }
     .contact__title,
     .contact__screen--start .contact__title,
@@ -1401,10 +1384,11 @@ const services = [
       margin-top: 16px;
     }
 
-    /* Phones: just the screens (title, buttons, fields) on the plain grey, no printer or
-       log behind them */
-    .contact__bg {
-      display: none;
+    /* Stack the scene above the controls on narrow screens. */
+    .contact__printer-3d {
+      inset: var(--robot-top) 0 auto;
+      height: var(--robot-height);
+      mask-image: linear-gradient(black 90%, transparent);
     }
     /* error text a step under the 16px field text, as 18 is under 20 on desktop */
     .contact__error {
@@ -1425,7 +1409,7 @@ const services = [
     }
     .contact__card {
       width: 100%;
-      height: 120px;
+      height: clamp(80px, 12svh, 120px);
       padding: 16px;
     }
     /* shorter on short phones, so the third card stays clear of Go back / Submit */

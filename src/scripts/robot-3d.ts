@@ -1,12 +1,10 @@
 /**
- * The Hello Robo robot as a live 3D model (public/models/hello-robot.glb, its head swapped
- * for public/models/sentinel-head.glb) on a transparent canvas. Shared by the home hero
- * (seen from the front) and the Robo Radio TV (seen from behind, watching the screen). The
- * body stays still; only the head (hung from a pivot at the neck) moves, as the caller's
+ * Robo Radio uses the homepage GLB, illuminated by the cinema screen in front of it.
+ * The body stays still; only the head (hung from a pivot at the neck) moves, as the caller's
  * `head` function says.
  *
- * Framing: the caller says where the head's middle sits in the canvas (fractions of its
- * width / height) and how much of the width the head takes; the camera is placed to match.
+ * Framing uses the horizontal head position and shoulder span. The canvas bottom
+ * cuts just below the midpoint of the backpack.
  *
  * Runs on phones too (the Robo Radio TV); there the pixel ratio is capped at 1.5 to save
  * memory. Off screen or in a hidden tab it stops drawing; with reduced motion it
@@ -14,37 +12,37 @@
  */
 import {
   ACESFilmicToneMapping,
-  Color,
   CustomBlending,
+  DirectionalLight,
+  HemisphereLight,
+  MeshBasicMaterial,
+  PMREMGenerator,
   OneFactor,
   Mesh as ThreeMesh,
   PlaneGeometry,
   Vector2,
   Vector3,
   ShaderMaterial,
-  DirectionalLight,
   Group,
-  HemisphereLight,
-  type Mesh,
-  type MeshStandardMaterial,
+  MeshStandardMaterial,
   type Object3D,
   PerspectiveCamera,
-  PMREMGenerator,
   Scene,
   SRGBColorSpace,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { reducedMotion, isDesktop } from './media-query';
 import { ledStrip, ledTick, ledUniforms, ledUse } from './robot-led';
+import { ROBOT_MODEL } from './robot-model';
 
-const MODEL = '/models/hello-robot.glb';
-const HEAD_MODEL = '/models/sentinel-head.glb'; // in the body's units and place
-const HEAD = 'tripo_part_3'; // the body's own head, which the head model replaces
-const NECK_Y = 0.872; // where the head sits on the neck (model units, the robot is 1 tall)
-const HEAD_MID_Y = 0.965; // the head's middle
-const HEAD_W = 0.3; // the head's width
+// Native dimensions of the designer's GLB, in metres. Frame the shoulders
+// within the existing TV artwork and aim at the centre of the visor.
+const SHOULDER_WIDTH = 0.4888;
+// Frame slightly below the centre of the backpack, in native model metres.
+const BACKPACK_CROP_Y = 0.77;
+const BACKPACK_BACK_Z = -0.185;
+const HEAD_Z = 0.09505;
 
 export type HeadPose = { pitch: number; yaw: number; roll: number };
 
@@ -54,21 +52,15 @@ export interface RobotOptions {
   className: string;
   /** 'front': the camera faces the robot; 'back': it stands behind him */
   view: 'front' | 'back';
-  /** where the head's middle sits, as fractions of the canvas (0 = left / top) */
+  /** Horizontal position of the head, as a fraction of the canvas width. */
   headX: number;
-  headY: number;
-  /** the head's width, as a fraction of the canvas width */
-  headShare: number;
+  /** the shoulder span, as a fraction of the canvas width */
+  shoulderShare: number;
   /** ° vertical field of view */
   fov?: number;
   /** the head's pose at time `s` (seconds); radians (pitch > 0 looks down, yaw > 0 turns
    * to the robot's left, roll tilts) */
   head: (s: number) => HeadPose;
-  /** 'studio': lit from the front, as in a photo; 'screen': dark, lit only from in front
-   * of him (the TV), so from behind he reads as a silhouette with bright edges */
-  light: 'studio' | 'screen';
-  /** when true, the screen's light flickers a little (the TV is playing) */
-  flicker?: () => boolean;
   /** the colour of the light coming off the screen right now (linear RGB, its brightness
    * included: a dark picture is a dim light), or null for the idle screen. The light on him
    * and the rays ease towards it */
@@ -224,50 +216,31 @@ export function mountRobot(o: RobotOptions) {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.setClearColor(0x000000, 0);
 
-  // the LED strip round his head (robot-led.ts, the same as on the home hero); seen from
+  // the LED strip round his head (robot-led.ts); seen from
   // behind, its seam (where the dots wrap round) moves to the front, out of view
   ledUse();
   ledUniforms.ledBack.value = o.view === 'back' ? 1 : 0;
 
   const scene = new Scene();
-  let screenLight: DirectionalLight | null = null;
-  let screenBase = 0;
-  const sides: DirectionalLight[] = [];
-  // the screen light's colour, easing towards screenColor() (idle: a warm white)
+  // The camera sees the robot from behind. Put the projection screen on +Z,
+  // ahead of its face, with only a little bounced light in the auditorium.
+  const screen = new DirectionalLight(0xffffff, 2.4 * Math.PI);
+  screen.position.set(-0.3, 1.15, 2.4);
+  scene.add(screen, new HemisphereLight(0xdce7ff, 0x25212b, 0.24));
+
+  // A wide luminous rectangle gives the visor and metal their screen reflection.
+  const reflections = new Scene();
+  const panel = new ThreeMesh(new PlaneGeometry(6.4, 3.2), new MeshBasicMaterial());
+  panel.position.set(0, 1.35, 2.1);
+  panel.lookAt(0, 0, 0);
+  reflections.add(panel);
+  const pmrem = new PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(reflections, 0.04).texture;
+  pmrem.dispose();
+  panel.geometry.dispose();
+  panel.material.dispose();
   const IDLE: [number, number, number] = [1, 0.88, 0.74];
   const tint: [number, number, number] = [...IDLE];
-  if (o.light === 'studio') {
-    renderer.toneMappingExposure = 1.05;
-    const pmrem = new PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    scene.add(new HemisphereLight(0xffffff, 0xb9b4ac, 0.6));
-    const key = new DirectionalLight(0xffffff, 1.6);
-    key.position.set(-1.5, 2.5, 3);
-    scene.add(key);
-    const rim = new DirectionalLight(0xffffff, 0.8);
-    rim.position.set(2, 1.5, -2);
-    scene.add(rim);
-  } else {
-    // Dramatic rim light (like a product shot on black): he's a dark, glossy silhouette and
-    // only his edges catch the light. The TV in front of him (he faces +z) lights him from
-    // ahead and from below his head (a light level with or above it mirrors off the top of
-    // his dome straight at the camera), so from behind just the outlines of his head and
-    // shoulders shine and the top of his head stays fairly dark; the side screens, off to his left and right at a grazing angle, trace
-    // his sides. No fill: next to nothing reaches his back.
-    renderer.toneMappingExposure = 1.1;
-    scene.add(new HemisphereLight(0x2a241f, 0x000000, 0.04));
-    screenBase = 5;
-    screenLight = new DirectionalLight(0xfff1e0, screenBase);
-    screenLight.position.set(0, -0.6, 3);
-    scene.add(screenLight);
-    for (const x of [-1, 1]) {
-      const side = new DirectionalLight(0xffd2a6, 6);
-      side.position.set(x * 2.2, 1.0, 1.6);
-      scene.add(side);
-      sides.push(side);
-    }
-  }
 
   const fovY = o.fov ?? 18;
   const camera = new PerspectiveCamera(fovY, 1, 0.1, 20);
@@ -277,7 +250,6 @@ export function mountRobot(o: RobotOptions) {
   let visible = true;
   let raf = 0;
   let t0 = 0;
-  let glow = 1;
   // blinking: when the next one starts (s), and the light's level through one (0 = shut)
   // random gaps of 2–8 s (shorter ones more likely); about one in five is a double blink
   const gap = () => 2 + 6 * Math.pow(Math.random(), 1.4);
@@ -298,9 +270,6 @@ export function mountRobot(o: RobotOptions) {
     return 1;
   };
   let beam: ReturnType<typeof makeBeam> | null = null;
-  // screen light: a thin glow round his silhouette (fresnel), none on top, in the
-  // screen's colour — the light wrapping round his edges
-  const rim = { uRimColor: { value: new Color(...IDLE) }, uRimStrength: { value: 1.1 } };
   const from = new Vector3();
   const to = new Vector3();
 
@@ -311,16 +280,19 @@ export function mountRobot(o: RobotOptions) {
     renderer.setPixelRatio(Math.min(isDesktop() ? 2 : 1.5, devicePixelRatio || 1));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // the distance at which the head takes headShare of the width
-    const viewW = HEAD_W / o.headShare;
+    // the distance at which the shoulders take shoulderShare of the width
+    const viewW = SHOULDER_WIDTH / o.shoulderShare;
     const viewH = viewW / camera.aspect;
     const dist = viewH / 2 / Math.tan(((fovY * Math.PI) / 180) / 2);
     const side = o.view === 'front' ? 1 : -1;
-    camera.position.set(0, HEAD_MID_Y, side * dist);
-    camera.lookAt(0, HEAD_MID_Y, 0);
-    // slide the camera (keeping its direction) so the head lands at (headX, headY)
+    const cameraZ = HEAD_Z + side * dist;
+    // Place the bottom frustum edge through the backpack at its actual depth.
+    const cameraY = BACKPACK_CROP_Y + Math.abs(cameraZ - BACKPACK_BACK_Z) * viewH / (2 * dist);
+    camera.position.set(0, cameraY, cameraZ);
+    camera.lookAt(0, cameraY, HEAD_Z);
     camera.translateX(-(o.headX - 0.5) * viewW);
-    camera.translateY((o.headY - 0.5) * viewH);
+    // A vertical film offset raises the whole projection by exactly 50 CSS pixels.
+    camera.setViewOffset(w, h, 0, 50, w, h);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   };
@@ -333,21 +305,13 @@ export function mountRobot(o: RobotOptions) {
       // the rays swing less than his head, so they stay on the screen
       if (beam) beam.anchor.rotation.y = -0.6 * p.yaw;
     }
-    if (screenLight) {
-      // a playing TV's light shifts a little with the picture
-      const target = !reduced && o.flicker?.() ? 0.8 + 0.35 * Math.random() : 1;
-      glow += (target - glow) * 0.12;
-      screenLight.intensity = screenBase * glow;
-      const want = (!reduced && o.screenColor?.()) || IDLE;
-      for (let i = 0; i < 3; i++) tint[i] += (want[i] - tint[i]) * 0.03;
-      screenLight.color.setRGB(tint[0], tint[1], tint[2]);
-      // the side screens show the picture's edges: the same light, a little warmer
-      for (const side of sides) side.color.setRGB(tint[0], tint[1] * 0.92, tint[2] * 0.82);
-      rim.uRimColor.value.setRGB(tint[0], tint[1], tint[2]);
-    }
+    const want = (!reduced && o.screenColor?.()) || IDLE;
+    for (let i = 0; i < 3; i++) tint[i] += (want[i] - tint[i]) * 0.03;
+    screen.color.setRGB(...tint);
+    scene.environmentIntensity = 2.2 * Math.max(...tint);
     if (beam) {
       beam.uniforms.uTime.value = s;
-      beam.uniforms.uGlow.value = glow * (0.04 + 0.96 * blinkLevel(s));
+      beam.uniforms.uGlow.value = 0.04 + 0.96 * blinkLevel(s);
       beam.uniforms.uColor.value = tint;
       // the shaft's ends on screen: the front of his face, and far along his gaze
       head!.updateWorldMatrix(true, true);
@@ -378,66 +342,17 @@ export function mountRobot(o: RobotOptions) {
   };
 
   const loader = new GLTFLoader();
-  Promise.all([loader.loadAsync(MODEL), loader.loadAsync(HEAD_MODEL)]).then(
-    ([gltf, headGltf]) => {
-      const root = gltf.scene;
-      // the body's own head goes; the head model's mesh takes its name and place
-      root.getObjectByName(HEAD)?.removeFromParent();
-      const mesh = headGltf.scene.getObjectByProperty('type', 'Mesh') as Mesh | undefined;
-      if (mesh) {
-        mesh.name = HEAD;
-        root.add(mesh);
-      }
-      root.updateMatrixWorld(true);
-      if (mesh) {
-        // hang the head from a pivot at the neck, keeping where it is
-        const pivot = new Group();
-        pivot.position.set(0, NECK_Y, 0);
-        mesh.parent!.add(pivot);
-        pivot.attach(mesh);
-        head = pivot;
-      }
-      const done = new Set<MeshStandardMaterial>();
-      root.traverse((obj) => {
-        const m = (obj as Mesh).material as MeshStandardMaterial | undefined;
-        if (!m || !('metalness' in m) || done.has(m)) return;
-        done.add(m);
-        // the body came from FBX Phong: tone the metal down, it reads as painted plastic;
-        // the head is matte plastic
-        m.metalness = obj === mesh ? 0 : 0.15;
-        m.roughness = obj === mesh ? 0.65 : 0.55;
-        m.envMapIntensity = 0.9;
-        if (o.light === 'screen') {
-          // dark and glossy, so the edges catch crisp, bright highlights
-          m.color.multiplyScalar(0.18);
-          m.metalness = 0.3;
-          m.roughness = 0.3;
-          m.onBeforeCompile = (shader) => {
-            Object.assign(shader.uniforms, rim);
-            shader.fragmentShader = shader.fragmentShader
-              .replace('void main() {', 'uniform vec3 uRimColor;\nuniform float uRimStrength;\nvoid main() {')
-              .replace(
-                '#include <opaque_fragment>',
-                `float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 7.0);
-                outgoingLight += uRimColor * fres * uRimStrength * (1.0 - smoothstep(0.1, 0.6, normal.y));
-                #include <opaque_fragment>`,
-              );
-          };
-        }
-        if (obj === mesh) {
-          // his head: the LED strip on top of whatever the material already does
-          const before = m.onBeforeCompile;
-          m.onBeforeCompile = (shader, r) => {
-            before.call(m, shader, r);
-            ledStrip(shader);
-          };
-          m.customProgramCacheKey = () => `robot-led-${o.light}`;
-        }
-      });
+  loader.loadAsync(ROBOT_MODEL).then(
+    ({ scene: root }) => {
+      head = root.getObjectByName('head') ?? null;
+      const visor = head?.getObjectByName('Visor');
+      if (!head || !(visor instanceof ThreeMesh) || !(visor.material instanceof MeshStandardMaterial)) return fail();
+      // The episode lettering adds emitted light on the existing visor.
+      visor.material.onBeforeCompile = ledStrip;
       if (o.beam && head) {
         // from the front of his face: the head's middle height, just ahead of it
         beam = makeBeam();
-        beam.anchor.position.set(0, HEAD_MID_Y - NECK_Y, 0.12);
+        beam.anchor.position.set(0, 0.0406, 0.092);
         beam.anchor.rotation.x = -0.02; // a touch higher than his gaze: up to the screen
         head.add(beam.anchor);
         scene.add(beam.quad);
