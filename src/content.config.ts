@@ -185,6 +185,10 @@ const home = defineCollection({
         .object({
           /** Equirect 2:1 picture on the sphere behind the robot */
           background: image().optional(),
+          /** The visor ticker's texts, in turn, with the time, city and weather after each */
+          visorText1: z.string().optional(),
+          visorText2: z.string().optional(),
+          visorText3: z.string().optional(),
           maxYawDeg: z.number().optional(),
           maxPitchDeg: z.number().optional(),
           damping: z.number().optional(),

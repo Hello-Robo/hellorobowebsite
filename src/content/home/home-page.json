@@ -87,6 +87,9 @@
   ],
   "hero": {
     "background": "../../assets/home/hero-bg.jpg",
+    "visorText1": "Started working with Persona ai",
+    "visorText2": "Started working with OMNI",
+    "visorText3": "Ya tvoy sluga, Ya tvoy rabotnik",
     "maxYawDeg": 55,
     "maxPitchDeg": 18,
     "damping": 4,
