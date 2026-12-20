@@ -139,7 +139,8 @@ export function mountPrinter(o: PrinterOptions) {
     const y = 0.50 + (0.31 - 0.105 * fed) * t;
     const z = -0.19 * t;
     // Interpolate distance geometrically for a steady apparent change in size.
-    const closeDistance = Math.max(0.36, 0.30 / camera.aspect) + 0.39 * fed * fed;
+    // Close enough to read the rollers, far enough to keep the whole backpack in view.
+    const closeDistance = Math.max(0.8, 0.64 / camera.aspect) + 0.2 * fed * fed;
     const distance = 2.85 * Math.pow(closeDistance / 2.85, t);
     camera.position.set(Math.sin(angle) * distance, y + 0.12 - 0.09 * t, z - Math.cos(angle) * distance);
     camera.lookAt(0, y, z);

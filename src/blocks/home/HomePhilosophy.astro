@@ -209,14 +209,14 @@ const chapters = [
     position: relative;
     z-index: 10;
     display: grid;
-    /* as the Home / Robo Radio intros: 818 → 720 at 44 → 10% narrower */
-    width: calc(648 * var(--px));
+    /* as the Home intro: 818 → 622 at 38 → 10% narrower */
+    width: calc(560 * var(--px));
     max-width: 100%;
     margin-top: calc(20 * var(--u));
   }
   .home-philosophy__text {
     grid-area: 1 / 1;
-    font-size: max(26px, calc(44 * var(--px)));
+    font-size: max(26px, calc(38 * var(--px)));
     text-wrap: balance; /* even lines: no short last line */
   }
   .home-philosophy__text--dark {
