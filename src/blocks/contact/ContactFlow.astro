@@ -7,8 +7,9 @@
  * 01–03) · 10419:276 (mission) · 10419:3537 (done) · 10412:2490 / 2602 (error states) ·
  * 10419:6147 (email copied) · 10419:6404 / 6622 (quick word, sent) ·
  * mobile 10419:5894 (cover) / 10419:5961 (start).
- * The robot turns its back to the camera. Each contact choice brings its
- * backpack into view, and a project brief prints from the rollers.
+ * Desktop: the 3D robot turns its back to the camera. Each contact choice brings its
+ * backpack into view, and a project brief prints from the rollers. Phones and tablets get
+ * the form alone (no WebGL).
  * `embedded` = the pre-footer block on every page: opens straight on the start screen (the
  * three ways in show right away), never touches the URL.
  * On /contact it starts there too and keeps the step in the URL hash (so Back works).
@@ -272,17 +273,19 @@ const services = [
 <script>
   import { sfx } from '../../scripts/sound';
   import { blinkLogo } from '../../scripts/robo-logo';
-  import { PHONE, reducedMotion } from '../../scripts/media-query';
+  import { PHONE, isDesktop, reducedMotion } from '../../scripts/media-query';
 
   type Group = { x: number; y: number; n?: string; lines: string[]; m?: [number, number] };
   type Logs = Record<string, { a: Group[]; b?: Group[] }>;
 
-  // Fetch the shared robot only as the contact block approaches the viewport.
+  // The 3D robot: desktop with a mouse only (phones and tablets keep just the form, no
+  // WebGL), fetched once the contact block approaches the viewport.
   // Each block's printer, once it's up, so a sent brief can print its receipt
   type Printer = NonNullable<ReturnType<typeof import('../../scripts/printer-3d').mountPrinter>>;
   const printers = new WeakMap<HTMLElement, Printer>();
   const pendingReceipts = new WeakMap<HTMLElement, Parameters<Printer['print']>[0]>();
   for (const host of document.querySelectorAll<HTMLElement>('[data-printer-3d]')) {
+    if (!isDesktop()) break;
     const block = host.closest<HTMLElement>('.contact');
     if (!block) continue;
     const near = new IntersectionObserver(
@@ -859,12 +862,6 @@ const services = [
     position: absolute;
     inset: 0 0 0 50%;
   }
-  @media (max-width: 1023px) {
-    .contact__robot-frame {
-      inset: var(--robot-top) 0 auto;
-      height: var(--robot-height);
-    }
-  }
   .contact__printer-3d :global(.contact__printer-canvas) {
     display: block;
     width: 100%;
@@ -1262,17 +1259,15 @@ const services = [
       /* the screen's visible height (Safari's bars showing: ~660px on current iPhones). Not
          Figma's 694: taller than the screen, the block's bottom (the third card, Go back /
          Submit on the mission) sat under the Menu bar. The tallest screen needs ~610 */
-      --robot-height: clamp(150px, 28svh, 310px);
-      --robot-top: 16px;
-      min-height: calc(var(--robot-top) + var(--robot-height) + 510px);
+      min-height: 600px;
     }
     .contact__screen {
       gap: 20px;
-      padding: calc(var(--robot-top) + var(--robot-height) + 12px) var(--page-margin) calc(var(--page-margin) + var(--nav-height) + 16px);
+      padding: 40px var(--page-margin) calc(var(--page-margin) + var(--nav-height) + 16px);
     }
     /* /contact: room for the Close square at the top right */
-    .contact:not(.contact--embedded) {
-      --robot-top: 68px;
+    .contact:not(.contact--embedded) .contact__screen {
+      padding-top: 76px;
     }
     .contact__title,
     .contact__screen--start .contact__title,
@@ -1301,9 +1296,10 @@ const services = [
       margin-top: 16px;
     }
 
-    /* Stack the scene above the controls on narrow screens. */
-    .contact__printer-3d {
-      mask-image: linear-gradient(black calc(var(--robot-top) + var(--robot-height) - 12px), transparent calc(var(--robot-top) + var(--robot-height) + 12px));
+    /* Phones: just the screens (title, buttons, fields) on the plain grey — no 3D robot (it
+       isn't even loaded there) or log behind them */
+    .contact__bg {
+      display: none;
     }
     /* error text a step under the 16px field text, as 18 is under 20 on desktop */
     .contact__error {
@@ -1324,7 +1320,7 @@ const services = [
     }
     .contact__card {
       width: 100%;
-      height: clamp(80px, 12svh, 120px);
+      height: 120px;
       padding: 16px;
     }
     /* shorter on short phones, so the third card stays clear of Go back / Submit */

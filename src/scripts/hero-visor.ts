@@ -34,7 +34,35 @@ function messages(here: Here, now: Date) {
   return parts;
 }
 
-// Designer's 8:1 UV layout. The front of the glass is centred on (0.5, 0.5).
+/** The CRT glass over the visor's light: a fine honeycomb (the hexagonal shadow mask of the
+ * site's CRT shader, CrtScreen's maskType 2) that darkens the graphics along thin cell walls.
+ * It's fixed to the glass, so the ticker scrolls under it. Rows: hex rows over the glass's
+ * height. Aspect: the glass's circumference over its height (0.633 / 0.061 in the model), so
+ * the cells come out regular although the texture is 8:1. Wall: the wall's half-width
+ * (cell = 1); depth: how much a wall darkens. Smaller than ~3 screen pixels a cell would
+ * shimmer, so there the grid fades into its average */
+const HEX = { rows: 46, aspect: 10.3, wall: 0.07, depth: 0.55 };
+const HEX_GLSL = /* glsl */ `
+uniform vec4 visorHex; // rows, aspect, wall, depth
+float visorHexEdge(vec2 p) {
+  const vec2 s = vec2(1.0, 1.7320508);
+  vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
+  vec4 h = vec4(p - c.xy * s, p - (c.zw + 0.5) * s);
+  vec2 q = abs(dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw);
+  return 0.5 - max(dot(q, s * 0.5), q.x); // 0 on a cell wall, 0.5 at its centre
+}
+float visorHexMask(vec2 uv) {
+  vec2 p = uv * vec2(visorHex.y, 1.0) * visorHex.x;
+  float fw = length(fwidth(p));
+  float wall = 1.0 - smoothstep(visorHex.z, visorHex.z + fw, visorHexEdge(p));
+  float inner = 1.0 - 2.0 * visorHex.z;
+  float mean = 1.0 - visorHex.w * (1.0 - inner * inner);
+  float mask = (1.0 - visorHex.w * wall) / mean; // the average brightness stays the same
+  return mix(mask, 1.0, smoothstep(0.25, 0.45, fw));
+}`;
+
+// Designer's 8:1 UV layout: u runs once round the glass (by arc length), its front centred
+// on (0.5, 0.5); u 0 / 1 is the back of the head.
 export function mountVisor(head: Object3D, still: boolean) {
   const visor = head.getObjectByName('Visor');
   if (!(visor instanceof Mesh) || !(visor.material instanceof MeshStandardMaterial) ||
@@ -49,6 +77,16 @@ export function mountVisor(head: Object3D, still: boolean) {
   texture.colorSpace = SRGBColorSpace;
   visor.material.emissive.set(0xffffff);
   visor.material.emissiveMap = texture;
+  visor.material.onBeforeCompile = (shader) => {
+    shader.uniforms.visorHex = { value: [HEX.rows, HEX.aspect, HEX.wall, HEX.depth] };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${HEX_GLSL}`)
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= visorHexMask( vEmissiveMapUv );',
+      );
+  };
+  visor.material.customProgramCacheKey = () => 'visor-hex';
   visor.material.needsUpdate = true;
 
   const strip = document.createElement('canvas');
@@ -92,13 +130,19 @@ export function mountVisor(head: Object3D, still: boolean) {
     lastPixel = -1;
   }
 
+  // The front of the glass (still: one line, centred there). Moving, the ticker runs all the
+  // way round the head, starting just left of the front; the tape's two ends meet at the
+  // back (u 0 / 1), out of view, under a short fade
   const left = 800;
   const width = 448;
-  const fade = ctx.createLinearGradient(left, 0, left + width, 0);
-  fade.addColorStop(0, 'black');
-  fade.addColorStop(0.09, 'transparent');
-  fade.addColorStop(0.91, 'transparent');
-  fade.addColorStop(1, 'black');
+  const top = 90;
+  const band = 76;
+  const seam = 96 / canvas.width;
+  const back = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  back.addColorStop(0, 'black');
+  back.addColorStop(seam, 'transparent');
+  back.addColorStop(1 - seam, 'transparent');
+  back.addColorStop(1, 'black');
 
   return (dt: number) => {
     const now = Date.now();
@@ -124,12 +168,12 @@ export function mountVisor(head: Object3D, still: boolean) {
     lastPixel = pixel;
     ctx.fillStyle = 'black';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left, 90, width, 76);
-    ctx.clip();
     if (still) {
       const scale = Math.min(1, (width - 64) / strip.width);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, width, band);
+      ctx.clip();
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.scale(scale, scale);
       ctx.drawImage(strip, -strip.width / 2, -strip.height / 2);
@@ -137,12 +181,11 @@ export function mountVisor(head: Object3D, still: boolean) {
       texture.needsUpdate = true;
       return;
     }
-    for (let x = left + 24 - pixel - strip.width; x < left + width; x += strip.width) {
-      ctx.drawImage(strip, x, 90);
-    }
-    ctx.fillStyle = fade;
-    ctx.fillRect(left, 90, width, 76);
-    ctx.restore();
+    let x = left + 24 - pixel;
+    x -= Math.ceil(x / strip.width) * strip.width; // the first copy starts at or left of u 0
+    for (; x < canvas.width; x += strip.width) ctx.drawImage(strip, x, top);
+    ctx.fillStyle = back;
+    ctx.fillRect(0, top, canvas.width, band);
     texture.needsUpdate = true;
   };
 }
