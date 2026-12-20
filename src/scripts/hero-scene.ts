@@ -38,6 +38,11 @@ const DEFAULTS = {
   bgBendTop: 0.4, // the top bends like a curved screen (rows bow down towards the sides), 0..1
   bgFovDeg: 84, // background field of view (smaller = bigger graphics)
   bgOpacity: 0.9, // graphics over white, 0..1
+  // the visor ticker's texts (CMS); none set = the time, city and weather alone. No
+  // defaults here, so a text cleared in the CMS stays gone
+  visorText1: '',
+  visorText2: '',
+  visorText3: '',
 };
 export type HeroSettings = typeof DEFAULTS;
 
@@ -291,7 +296,7 @@ export function mountHeroScene(o: {
       if (!head) return fail();
       head.rotation.order = 'YXZ';
       rig.head = head;
-      updateVisor = mountVisor(head, reduceMotion);
+      updateVisor = mountVisor(head, reduceMotion, [config.visorText1, config.visorText2, config.visorText3]);
     },
     () => fail(),
   );

@@ -1,46 +1,35 @@
 ---
 /**
  * Home — Philosophy: three chapters, 1728×1110 each
- *   1 "In the last two years…"      — 10093:185  (light, the bars)
- *   2 "Most of them look like…"     — 10093:2455 (black, the arrows)
- *   3 "Building the robot was…"     — 10093:2393 (white, the robot)
+ *   1 "In the last two years…"      — 10093:185  (light)
+ *   2 "Most of them look like…"     — 10093:2455 (black)
+ *   3 "Building the robot was…"     — 10093:2393 (white)
  * https://www.figma.com/design/9SsfbCUY7KcxjZpCuRpDxf/Hello-Robo-Website-2026?node-id=10093-2455
- * The bars are marked "3d web gl" — the SVG is the static poster.
+ * Just the stamp and the text, as one block in the middle of the screen (2026-12-20: the
+ * pictures along the bottom — the bars, the arrows and the robot — are gone).
  *
  * Scroll magnet: the block pins when it reaches the top and holds for one screen of
  * scrolling per chapter. A little scroll is enough to move on: once you are a short way
  * towards the next chapter it switches, and when the scrolling stops the page is pulled
  * to that chapter's resting point (also from just above the block). Leaving the last
  * chapter lets the page go on.
- * The switch: the next chapter's background and picture are uncovered from the bottom
+ * The switch: the next chapter's background is uncovered from the bottom
  * over the current one, as in every slideshow (slide-scrub.ts, without the drift); the
  * text swaps with the Home showcase motion — the words slide up out of their masks and
  * the next chapter's slide in. The first chapter's words wait below their masks until
  * the block scrolls into view (headline-reveal.ts). The stamp stays.
  */
-import { Image } from 'astro:assets';
-import WebGLSlot from '../../components/ui/WebGLSlot.astro';
-import robot from '../../assets/home/philosophy-robot.png';
-
 const chapters = [
-  { text: 'In the last two years over 300 robotics companies launched in the U.S.', tone: 'light' },
-  { text: 'Most of them look like they were built for engineers. Only a few founders remembered they were building for humans.', tone: 'dark' },
-  { text: 'Building the robot was never the hard part. The hard part was building for humans, so the world says yes to your robot. We design for that moment.', tone: 'light' },
+  { text: 'In the last two years over 300 robotics companies launched in the U.S.', tone: 'light', bg: 'grey' },
+  { text: 'Most of them look like they were built for engineers. Only a few founders remembered they were building for humans.', tone: 'dark', bg: 'black' },
+  { text: 'Building the robot was never the hard part. The hard part was building for humans, so the world says yes to your robot. We design for that moment.', tone: 'light', bg: 'white' },
 ];
 ---
 <section class="home-philosophy" style={`--chapters: ${chapters.length}`} data-philosophy>
   <div class="home-philosophy__stage" data-active="0">
-    <div class="home-philosophy__layer home-philosophy__layer--bars" data-chapter="0">
-      <WebGLSlot name="home-bars" class="home-philosophy__bars">
-        <img src="/images/home/philosophy-bars.svg" alt="" width="681" height="368" loading="lazy" />
-      </WebGLSlot>
-    </div>
-    <div class="home-philosophy__layer home-philosophy__layer--arrows" data-chapter="1">
-      <img class="home-philosophy__arrows" src="/images/home/philosophy-arrows.svg" alt="" width="600" height="324" loading="lazy" />
-    </div>
-    <div class="home-philosophy__layer home-philosophy__layer--robot" data-chapter="2">
-      <Image class="home-philosophy__robot" src={robot} alt="" widths={[600, 1024]} sizes="(max-width: 1023px) 100vw, 896px" loading="lazy" />
-    </div>
+    {chapters.map((c, i) => (
+      <div class={`home-philosophy__layer home-philosophy__layer--${c.bg}`} data-chapter={i}></div>
+    ))}
 
     <img
       class="home-philosophy__stamp"
@@ -183,14 +172,16 @@ const chapters = [
     top: 0;
     height: 100vh;
     overflow: hidden;
+    /* the stamp and the text together, as one block in the middle */
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     text-align: center;
   }
 
-  /* ── Chapter layers: background + picture. The next one is uncovered from the bottom
-     over the current (slide-scrub.ts). Without JS: only the first shows ── */
+  /* ── Chapter layers: the background. The next one is uncovered from the bottom over the
+     current (slide-scrub.ts). Without JS: only the first shows ── */
   .home-philosophy__layer {
     position: absolute;
     inset: 0;
@@ -200,50 +191,19 @@ const chapters = [
   .home-philosophy__layer:not([data-chapter='0']) {
     visibility: hidden;
   }
-  .home-philosophy__layer--arrows {
+  .home-philosophy__layer--black {
     background: var(--color-black);
   }
-  .home-philosophy__layer--robot {
+  .home-philosophy__layer--white {
     background: var(--color-white);
   }
-  /* pictures sit on the frame's bottom: bars 580→948, arrows 611→935, robot 555→1110 */
-  .home-philosophy :global(.home-philosophy__bars),
-  .home-philosophy__arrows,
-  .home-philosophy :global(.home-philosophy__robot) {
-    position: absolute;
-    left: 50%;
-    translate: -50% 0;
-    max-width: none;
-    height: auto;
-  }
-  .home-philosophy :global(.home-philosophy__bars) {
-    width: calc(681 * var(--u));
-    aspect-ratio: 681 / 368;
-    bottom: calc(162 * var(--u));
-  }
-  .home-philosophy__bars img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .home-philosophy__arrows {
-    width: calc(600 * var(--u));
-    bottom: calc(175 * var(--u));
-  }
-  .home-philosophy :global(.home-philosophy__robot) {
-    width: calc(896 * var(--u));
-    bottom: 0;
-    /* Figma: centred at 54.17% − 65 of 1728 = 871, 7 right of the middle */
-    margin-left: calc(14 * var(--u));
-  }
 
-  /* ── Stamp (50→200) and text (from 220), above the layers ── */
+  /* ── Stamp, and the text 20 under it, above the layers ── */
   .home-philosophy__stamp {
     position: relative;
     z-index: 10;
     width: calc(257 * var(--u));
     height: auto;
-    margin-top: calc(50 * var(--u));
   }
   .home-philosophy__texts {
     position: relative;
@@ -297,8 +257,8 @@ const chapters = [
     }
   }
 
-  /* ── Mobile: Figma 10101:7108 — stamp 123 wide at 208 from the top of the block, text
-     290 wide (Figma's line breaks), bars 360×194; the other chapters follow suit ── */
+  /* ── Mobile: Figma 10101:7108 — stamp 123 wide, text 290 wide (Figma's line breaks), 44
+     under it; the block in the middle as on desktop ── */
   @media (max-width: 1023px) {
     .home-philosophy {
       height: calc(var(--chapters) * 100svh);
@@ -309,7 +269,6 @@ const chapters = [
     }
     .home-philosophy__stamp {
       width: 123px;
-      margin-top: clamp(64px, 14svh, 140px);
     }
     .home-philosophy__texts {
       width: 290px;
@@ -317,19 +276,6 @@ const chapters = [
     }
     .home-philosophy__text {
       font-size: var(--type-h3-size-mobile);
-    }
-    /* above the fixed nav pill (20 + 64) */
-    .home-philosophy :global(.home-philosophy__bars) {
-      width: min(360px, 100vw);
-      bottom: calc(20px + var(--nav-height) + 40px);
-    }
-    .home-philosophy__arrows {
-      width: min(317px, 84vw);
-      bottom: calc(20px + var(--nav-height) + 40px);
-    }
-    .home-philosophy :global(.home-philosophy__robot) {
-      width: min(400px, 105vw);
-      margin-left: 0;
     }
   }
 </style>

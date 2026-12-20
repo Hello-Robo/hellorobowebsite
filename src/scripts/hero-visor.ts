@@ -6,9 +6,6 @@ interface Here {
   temp?: number;
   unit?: string;
   weather?: string;
-  wind?: number;
-  windUnit?: string;
-  humidity?: number;
 }
 
 function weatherIcon(weather = '') {
@@ -20,18 +17,21 @@ function weatherIcon(weather = '') {
   return 'cloud';
 }
 
-function messages(here: Here, now: Date) {
+/** The sprite in front of each CMS text, by its place (1–3) */
+const TEXT_ICONS = ['arrows', 'barcode', 'hr'];
+
+/** The ticker: each CMS text (Home page → Hero (3D) → Visor: text 1–3), then the live info
+ * after it — the visitor's city (a greeting until it's known), their weather and the time.
+ * No texts: the live info alone */
+function messages(here: Here, now: Date, texts: string[]) {
   const hour = now.getHours();
   const time = now.toTimeString().slice(0, 5);
-  const date = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const greeting = hour < 12 ? 'GOOD MORNING' : hour < 18 ? 'GOOD AFTERNOON' : 'GOOD EVENING';
-  const parts = [['globe', here.city || greeting]];
-  if (here.temp != null) parts.push([weatherIcon(here.weather), `${here.temp}°${here.unit} ${here.weather || ''}`.trim()]);
-  parts.push(['target', time], ['checker', date]);
-  if (here.wind != null) parts.push(['arrows', `WIND ${here.wind} ${here.windUnit}`]);
-  if (here.humidity != null) parts.push(['dashes', `HUMIDITY ${here.humidity}%`]);
-  parts.push(['hr', here.city ? greeting : 'HELLO ROBO'], ['dino', '']);
-  return parts;
+  const live = [['globe', here.city || greeting]];
+  if (here.temp != null) live.push([weatherIcon(here.weather), `${here.temp}°${here.unit} ${here.weather || ''}`.trim()]);
+  live.push(['target', time]);
+  if (!texts.length) return live;
+  return texts.flatMap((text, i) => [[TEXT_ICONS[i % TEXT_ICONS.length], text], ...live]);
 }
 
 /** The CRT glass over the visor's light: a fine honeycomb (the hexagonal shadow mask of the
@@ -63,7 +63,8 @@ float visorHexMask(vec2 uv) {
 
 // Designer's 8:1 UV layout: u runs once round the glass (by arc length), its front centred
 // on (0.5, 0.5); u 0 / 1 is the back of the head.
-export function mountVisor(head: Object3D, still: boolean) {
+export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] = []) {
+  const texts = visorTexts.map((t) => t?.trim()).filter(Boolean);
   const visor = head.getObjectByName('Visor');
   if (!(visor instanceof Mesh) || !(visor.material instanceof MeshStandardMaterial) ||
       visor.material.name !== 'Visor_Runtime') return;
@@ -91,6 +92,14 @@ export function mountVisor(head: Object3D, still: boolean) {
 
   const strip = document.createElement('canvas');
   const ink = strip.getContext('2d')!;
+  // The light's glow on the glass: a soft orange halo baked once per message (the strip's
+  // shadow only) and laid under the sharp graphics. Blur: the halo's softness (canvas
+  // shadowBlur); passes: shadows stacked for a denser core (the texture is decoded from
+  // sRGB, so a faint halo all but disappears); alpha: its strength; pad: room above and
+  // below the band for it
+  const GLOW = { blur: 14, passes: 1, alpha: 0.9, pad: 24 };
+  const glow = document.createElement('canvas');
+  const halo = glow.getContext('2d')!;
   const font = 'bold 52px ui-monospace, Menlo, monospace';
   let here: Here = {};
   let minute = -1;
@@ -100,7 +109,7 @@ export function mountVisor(head: Object3D, still: boolean) {
 
   function compose() {
     const now = new Date();
-    const parts = messages(here, now);
+    const parts = messages(here, now, texts);
     if (still) {
       const place = here.city || now.toTimeString().slice(0, 5);
       const temp = here.temp == null ? '' : ` ${here.temp}°${here.unit}`;
@@ -126,6 +135,17 @@ export function mountVisor(head: Object3D, still: boolean) {
       });
       ink.fillText(text, x + rows[0].length * 4 + 20, 57);
       x += width;
+    }
+    // Only the shadow lands on the glow canvas: the strip itself is drawn far off to the
+    // left. Moving, the tape repeats, so the neighbouring copies' halos wrap in at the ends
+    glow.width = strip.width;
+    glow.height = strip.height + GLOW.pad * 2;
+    const off = glow.width * 4;
+    halo.shadowColor = '#ff6b03';
+    halo.shadowBlur = GLOW.blur;
+    halo.shadowOffsetX = off;
+    for (let pass = 0; pass < GLOW.passes; pass++) {
+      for (const k of still ? [0] : [-1, 0, 1]) halo.drawImage(strip, k * strip.width - off, GLOW.pad);
     }
     lastPixel = -1;
   }
@@ -172,10 +192,13 @@ export function mountVisor(head: Object3D, still: boolean) {
       const scale = Math.min(1, (width - 64) / strip.width);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(left, top, width, band);
+      ctx.rect(left, top - GLOW.pad, width, band + GLOW.pad * 2);
       ctx.clip();
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.scale(scale, scale);
+      ctx.globalAlpha = GLOW.alpha;
+      ctx.drawImage(glow, -strip.width / 2, -strip.height / 2 - GLOW.pad);
+      ctx.globalAlpha = 1;
       ctx.drawImage(strip, -strip.width / 2, -strip.height / 2);
       ctx.restore();
       texture.needsUpdate = true;
@@ -183,9 +206,14 @@ export function mountVisor(head: Object3D, still: boolean) {
     }
     let x = left + 24 - pixel;
     x -= Math.ceil(x / strip.width) * strip.width; // the first copy starts at or left of u 0
-    for (; x < canvas.width; x += strip.width) ctx.drawImage(strip, x, top);
+    for (; x < canvas.width; x += strip.width) {
+      ctx.globalAlpha = GLOW.alpha;
+      ctx.drawImage(glow, x, top - GLOW.pad);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(strip, x, top);
+    }
     ctx.fillStyle = back;
-    ctx.fillRect(0, top, canvas.width, band);
+    ctx.fillRect(0, top - GLOW.pad, canvas.width, band + GLOW.pad * 2);
     texture.needsUpdate = true;
   };
 }
