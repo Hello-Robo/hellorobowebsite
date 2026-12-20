@@ -86,8 +86,10 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   .home-clients__label {
     margin-top: calc(32 * var(--px));
   }
+  /* 38 as the Home intro, not H3's 50; the box shrinks with it to keep Figma's breaks */
   .home-clients__title {
-    width: calc(835 * var(--px));
+    font-size: max(26px, calc(38 * var(--px)));
+    width: calc(635 * var(--px));
     max-width: 50%;
     margin-top: calc(32 * var(--px));
   }
@@ -130,6 +132,7 @@ const pct = (v: number, of: number) => `${(v / of) * 100}%`;
       margin-top: 44px;
     }
     .home-clients__title {
+      font-size: var(--type-h3-size-mobile);
       width: auto;
       max-width: none;
       margin-top: var(--space-24);
