@@ -87,13 +87,14 @@
   ],
   "hero": {
     "background": "../../assets/home/hero-bg.jpg",
-    "visorText1": "Started working with Persona ai",
-    "visorText2": "Started working with OMNI",
+    "visorText1": "New client //: Persona AI",
+    "visorText2": "New client //: Omni Machines",
     "visorText3": "Ya tvoy sluga, Ya tvoy rabotnik",
     "maxYawDeg": 55,
     "maxPitchDeg": 18,
     "damping": 4,
     "torsoShare": 0.15,
+    "idleAfterMs": 4000,
     "robotScale": 1.197,
     "robotLiftOfFrame": -0.22,
     "bgRotationStrength": 0.45,
@@ -102,7 +103,6 @@
     "bgFisheye": 0.35,
     "bgBendTop": 0.4,
     "bgFovDeg": 96,
-    "bgOpacity": 0.9,
-    "idleAfterMs": 4000
+    "bgOpacity": 0.9
   }
 }
