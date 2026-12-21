@@ -38,18 +38,21 @@ function messages(here: Here, now: Date, texts: string[]) {
  * columns, as an LED sign's are (a honeycomb's staggered rows turn straight strokes into
  * zigzags and round the letters' corners off). Each LED is lit by how much of its cell the
  * graphics cover (the canvas is only their picture, never shown as is). Rows: LEDs over the
- * glass's height (~12 to a capital, enough for the letters' details). Aspect: the glass's
- * circumference over its height (0.633 / 0.061 in the model), so the cells come out square
- * although the texture is 8:1. Dot: the LED's half-width (0.5 = touching its neighbours; 0.31
- * leaves dark gaps of about a third of a cell, ~1.5 screen pixels on a large retina screen,
- * so every LED reads on its own) */
-const LED = { rows: 86, aspect: 10.3, dot: 0.31 };
-/** LEDs round the glass, a whole number so the grid closes on itself at the back */
-const COLUMNS = Math.round(LED.rows * LED.aspect);
-/** Canvas pixels to an LED column. The ticker steps one column at a time, as an LED sign
- * does: each step moves the picture by whole pixels, so every LED shows exactly what its
- * neighbour showed and the letters keep one shape all the way round */
-const TEXELS = 3;
+ * glass's height (~15 to a capital: the letters' curves read smooth rather than stepped, and
+ * each LED is still big enough on screen, ~2.5 pixels, to show as a dot of its own). Aspect:
+ * the glass's circumference over its height (0.633 / 0.061 in the model), so the cells come
+ * out square although the texture is 8:1. Dot: the LED's half-width (0.5 = touching its
+ * neighbours; 0.33 leaves dark gaps of about a third of a cell, a pixel or so on a large
+ * retina screen, so every LED reads on its own) */
+const LED = { rows: 108, aspect: 10.3, dot: 0.33 };
+/** LEDs round the glass: a whole, even number, so the grid closes on itself at the back and
+ * the far side (half way round) falls on a column's edge */
+const COLUMNS = 2 * Math.round((LED.rows * LED.aspect) / 2);
+/** Canvas pixels to an LED column (2: the canvas stays under 4096 wide, the most some
+ * phones' GPUs take). The ticker steps one column at a time, as an LED sign does: each step
+ * moves the picture by whole pixels, so every LED shows exactly what its neighbour showed and
+ * the letters keep one shape all the way round */
+const TEXELS = 2;
 /** How the screen shines (HDR; the tone mapping rolls off the brightest LEDs). Led: a lit
  * LED. Glow: the soft light hugging the graphics; kept low, or it fills the letters' gaps
  * and runs their details together. Haze: the wide, faint light they spread through the
@@ -77,13 +80,11 @@ vec3 visorLeds(vec2 uv) {
   float d = max(q.x, 0.5 * q.x + 0.8660254 * q.y);
   float fw = length(fwidth(p)); // a screen pixel, in cells
 
-  // What this LED shows: how much of its cell the graphics cover — its column's three canvas
-  // pixels, read at the row's centre (level 0: a mipmap would mix in its neighbours').
-  // Mostly on or off, as an LED is
-  vec2 at = centre / scale;
-  vec2 texel = vec2(1.0 / float(textureSize(emissiveMap, 0).x), 0.0);
-  float cover = (textureLod(emissiveMap, at - texel, 0.0).r + textureLod(emissiveMap, at, 0.0).r +
-    textureLod(emissiveMap, at + texel, 0.0).r) / 3.0;
+  // What this LED shows: how much of its cell the graphics cover — its column's two canvas
+  // pixels, read at the row's centre: the column's centre is the seam between them, so one
+  // linear read averages both (level 0: a mipmap would mix in its neighbours'). Mostly on or
+  // off, as an LED is
+  float cover = textureLod(emissiveMap, centre / scale, 0.0).r;
   float lit = smoothstep(0.3, 0.6, cover);
   float r = visorGrid.z;
   // A one-pixel edge (fw is ~1.4 pixels across a diagonal): any softer and, this small, the
@@ -91,9 +92,10 @@ vec3 visorLeds(vec2 uv) {
   float edge = 0.35 * fw;
   float dotMask = 1.0 - smoothstep(r - edge, r + edge, d);
   float lens = 1.0 - 0.45 * (d / r) * (d / r); // brighter in the middle, like a domed LED
-  // Under ~3 screen pixels a cell would shimmer: there the grid fades into its average
+  // Under ~2 screen pixels a cell would shimmer: there the grid fades into its average
+  // (fw is ~1.4 / the cell's size in pixels: from 2.2 pixels down to 1.6)
   float area = 3.4641016 * r * r; // the hexagon's share of its cell
-  float far = smoothstep(0.35, 0.6, fw);
+  float far = smoothstep(0.64, 0.88, fw);
   float shape = mix(dotMask * lens, area * 0.775, far);
   float tone = 0.93 + 0.14 * visorHash(centre); // no two LEDs quite alike
 
@@ -121,7 +123,7 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
   if (!(visor instanceof Mesh) || !(visor.material instanceof MeshStandardMaterial) ||
       visor.material.name !== 'Visor_Runtime') return;
 
-  // Three pixels to each LED column round the glass, 8:1 like its UVs. Everything on it is
+  // TEXELS pixels to each LED column round the glass, 8:1 like its UVs. Everything on it is
   // laid out in design units (2048 × 256) and drawn at scale S
   const canvas = document.createElement('canvas');
   canvas.width = COLUMNS * TEXELS;
@@ -296,9 +298,9 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
   const band = Math.round(76 * S);
   const seamX = ((face + 0.5) % 1) * canvas.width; // on a column's edge: the columns are even
   const seam = Math.round(96 * S);
-  // The ticker's speed, in LED columns a second: 30 steps one every two frames at 60 Hz (and
-  // every four at 120), an even beat
-  const SPEED = 30;
+  // The ticker's speed, in LED columns a second: 38, as fast round the head as 30 of the
+  // earlier, larger LEDs; the steps are small enough now to read as a glide
+  const SPEED = 38;
   const fade = ctx.createLinearGradient(seamX - seam, 0, seamX + seam, 0);
   fade.addColorStop(0, 'transparent');
   fade.addColorStop(0.5, 'black');
