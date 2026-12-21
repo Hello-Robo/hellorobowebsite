@@ -33,7 +33,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { drawReceipt, type ReceiptData } from './receipt';
-import { sfx } from './sound';
+import { preload, sfx } from './sound';
 import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
 import { mountVisor } from './hero-visor';
@@ -257,6 +257,7 @@ export function mountPrinter(o: PrinterOptions) {
     moved = true;
   };
 
+  preload('print'); // the paper-feed recording, ready for the first receipt
   new GLTFLoader().load(
     ROBOT_MODEL,
     ({ scene: model }) => {
