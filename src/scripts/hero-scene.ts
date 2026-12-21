@@ -52,6 +52,11 @@ const FRESNEL = 0.8;
 // TEST: the sphere's edges — a soft blur that grows towards them (0 = off, 1 = about 7 px at
 // the corners, 2.5 ≈ 17 px)
 const EDGE_BLUR = 2.5;
+// TEST: a CRT shadow mask on the sphere — tiny phosphor dots on a hexagonal grid, laid on
+// the graphics so they turn with the sphere (0 = off, 1 = as tuned)
+const CRT = 1;
+// …the dots' pitch (centre to centre) in the screen's middle, in CSS pixels
+const CRT_PITCH = 4;
 
 // Part of the model kept in frame: from the chest to just above the head (model units,
 // the top cap reaches 1.008).
@@ -63,11 +68,16 @@ const PORTRAIT = { width: 0.7, raise: 0.01 };
 const BG_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const BG_FRAG = `
 #define PORTRAIT_BALL 1.7
+// TEST: how much darker the CRT mask's gaps are than its dots (0.04 = 4%)
+#define CRT_GAP 0.04
 uniform sampler2D map;
 uniform float tiles, opacity, tanH, aspect, fish, bendTop, portrait;
 uniform mat3 rot;
 // TEST: fresnel — the sphere's edge glows like glass seen at a grazing angle (0 = off)
 uniform float fresnel, edgeBlur;
+// TEST: CRT shadow mask — strength, and the dot pitch as a share of the screen height
+// (width on a tall screen), which spans 2·atan(tanH) of the sphere
+uniform float crt, crtPx;
 varying vec2 vUv;
 void main(){
   vec2 p = vUv * 2.0 - 1.0;
@@ -123,6 +133,22 @@ void main(){
     c = texture2D(map, uv).rgb;
   }
   vec3 col = mix(vec3(1.0), c, opacity);
+  // TEST: CRT shadow mask. A triangular (hexagonal) lattice of round dots in the sphere's
+  // own angles, so it sits on the graphics and turns with them. One tone throughout: the
+  // gaps between the dots are only a shade darker, with soft dot edges so no pixel beats
+  // against the grid. Faded out where the dots would be under ~3 pixels, and towards the
+  // blurred edges
+  {
+    vec2 g = vec2(lon, lat) / (crtPx * 2.0 * atan(tanH));
+    vec2 s = vec2(1.0, 1.7320508), h = s * 0.5;
+    vec2 ga = mod(g, s) - h, gb = mod(g - h, s) - h;
+    vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;   // from the nearest dot's centre
+    vec2 fw = fwidth(g);
+    float aa = max(fw.x, fw.y);
+    float dotIn = 1.0 - smoothstep(0.26 - aa, 0.46 + aa, length(gv));
+    float amt = crt * smoothstep(2.0, 3.5, 1.0 / max(aa, 1e-5)) * (1.0 - smoothstep(0.0, 1.5, edge));
+    col *= 1.0 - CRT_GAP * amt * (1.0 - dotIn);
+  }
   // TEST: fresnel. From the sphere's centre we'd always see it head-on, so it's faked on
   // screen: towards the edges and corners (r2: 0 middle, 1 corners) the graphics wash out
   // to a glassy white, with a faint warm rim just inside it
@@ -212,6 +238,8 @@ export function mountHeroScene(o: {
   const bgUniforms = {
     fresnel: { value: FRESNEL },
     edgeBlur: { value: EDGE_BLUR },
+    crt: { value: CRT },
+    crtPx: { value: 0.004 },
     map: { value: null as THREE.Texture | null },
     tiles: { value: 1 },
     opacity: { value: 1 },
@@ -259,6 +287,7 @@ export function mountHeroScene(o: {
     camera.updateProjectionMatrix();
     bgUniforms.aspect.value = camera.aspect;
     bgUniforms.portrait.value = portrait ? 1 : 0;
+    bgUniforms.crtPx.value = CRT_PITCH / (portrait ? w : h);
     const db = renderer.getDrawingBufferSize(new THREE.Vector2());
     robotRT.setSize(db.x, db.y);
     gtao.setSize(Math.ceil(db.x / 2), Math.ceil(db.y / 2));

@@ -121,9 +121,13 @@ const lit = (text: string) => {
     gap: calc(30 * var(--px));
     text-align: center;
   }
+  /* At the homepage intro's size (38 under H3's 50, HomeIntro), its box scaled with it so
+     Figma's line breaks hold (957 at 50 → 727 at 38) */
   .careers-values__statement {
-    width: calc(957 * var(--px));
+    font-size: max(26px, calc(38 * var(--px)));
+    width: calc(727 * var(--px));
     max-width: 100%;
+    text-wrap: pretty; /* no single word left on the last line */
   }
 
   /* One screen of scroll per value; the stage stays pinned while they pass */
@@ -279,6 +283,10 @@ const lit = (text: string) => {
   /* ── Mobile: pinned too — text on top, the robot fills the space below,
      all above the nav pill ── */
   @media (max-width: 1023px) {
+    /* phones: H3's phone size, as the homepage intro */
+    .careers-values__statement {
+      font-size: var(--type-h3-size-mobile);
+    }
     .careers-values {
       padding-top: 164px;
     }
