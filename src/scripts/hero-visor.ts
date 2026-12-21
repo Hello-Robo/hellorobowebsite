@@ -112,9 +112,11 @@ vec3 visorLeds(vec2 uv) {
 
 // Designer's 8:1 UV layout: u runs once round the glass (by arc length), its front centred
 // on (0.5, 0.5); u 0 / 1 is the back of the head. Face: the u that faces the camera — 0.5,
-// the front (the hero); 0, the back (the contact robot, seen from behind)
+// the front (the hero); 0, the back (the contact and Robo Radio robots, seen from behind).
+// Returns the frame update, with setTexts to change the texts while it runs
 export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] = [], face = 0.5) {
-  const texts = visorTexts.map((t) => t?.trim()).filter(Boolean);
+  const clean = (list: string[]) => list.map((t) => t?.trim()).filter(Boolean);
+  let texts = clean(visorTexts);
   const visor = head.getObjectByName('Visor');
   if (!(visor instanceof Mesh) || !(visor.material instanceof MeshStandardMaterial) ||
       visor.material.name !== 'Visor_Runtime') return;
@@ -315,7 +317,7 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     }
   }
 
-  return (dt: number) => {
+  const update = (dt: number) => {
     uniforms.visorFlicker.value = flicker(dt);
     const now = Date.now();
     if (now >= nextFetch) {
@@ -378,4 +380,13 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     }
     texture.needsUpdate = true;
   };
+  return Object.assign(update, {
+    /** new texts: the tape is set again and starts from its beginning */
+    setTexts(next: string[]) {
+      texts = clean(next);
+      scroll = 0;
+      lastPixel = -1;
+      minute = -1;
+    },
+  });
 }
