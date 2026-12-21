@@ -9,7 +9,7 @@ const TEXT_ICONS = ['arrows', 'barcode', 'hr'];
  * tape is laid out before they load, and their boost (see ledMask): line art is boosted so
  * its thin lines light; the pill, a solid shape, isn't, or its small arrow cut-outs fill in.
  * Scale: design units to one of their pixels, the same for all so they keep their sizes to
- * each other from Figma (0.45: the globe group, the tallest, ~46 LEDs high; the octagons
+ * each other from Figma (0.495: the globe group, the tallest, ~51 LEDs high; the octagons
  * and ステレオ a little over a capital letter). Gap: dark design units either side. With no
  * CMS texts they run alone; with motion reduced, the first stands still on the visor */
 const ART = {
@@ -20,7 +20,7 @@ const ART = {
     ['/images/visor/art-4.png', 132, 134, 2.6], // star
     ['/images/visor/art-5.png', 493, 95, 2.6], // warning, cloud, ステレオ
   ] as const,
-  scale: 0.45,
+  scale: 0.495,
   gap: 40,
 };
 
