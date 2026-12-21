@@ -1,4 +1,4 @@
-import { CanvasTexture, Mesh, MeshStandardMaterial, SRGBColorSpace, type Object3D } from 'three';
+import { CanvasTexture, Color, Mesh, MeshStandardMaterial, NoColorSpace, type Object3D } from 'three';
 import { SPRITES } from './robot-sprites';
 
 interface Here {
@@ -34,31 +34,72 @@ function messages(here: Here, now: Date, texts: string[]) {
   return texts.flatMap((text, i) => [[TEXT_ICONS[i % TEXT_ICONS.length], text], ...live]);
 }
 
-/** The CRT glass over the visor's light: a fine honeycomb (the hexagonal shadow mask of the
- * site's CRT shader, CrtScreen's maskType 2) that darkens the graphics along thin cell walls.
- * It's fixed to the glass, so the ticker scrolls under it. Rows: hex rows over the glass's
- * height. Aspect: the glass's circumference over its height (0.633 / 0.061 in the model), so
- * the cells come out regular although the texture is 8:1. Wall: the wall's half-width
- * (cell = 1); depth: how much a wall darkens. Smaller than ~3 screen pixels a cell would
- * shimmer, so there the grid fades into its average */
-const HEX = { rows: 46, aspect: 10.3, wall: 0.07, depth: 0.55 };
-const HEX_GLSL = /* glsl */ `
-uniform vec4 visorHex; // rows, aspect, wall, depth
-float visorHexEdge(vec2 p) {
+/** The visor is an LED screen: a honeycomb of small hexagonal LEDs behind the glass, each
+ * one lit by the graphics under its centre (the canvas is only their picture, never shown
+ * as is). Rows: the grid's unit over the glass's height (hex rows sit 0.866 of it apart:
+ * ~72 LED rows, ~10 to a capital). Aspect: the glass's circumference over its height (0.633
+ * / 0.061 in the model), so the cells come out regular although the texture is 8:1. Dot: the
+ * LED's size (0.5 = touching its neighbours; 0.33 leaves a dark gap of a third of a cell,
+ * ~2 screen pixels on a large retina screen, so every LED reads on its own). Lod: the
+ * texture level an LED reads; a cell spans ~3–4 texels, so 1.5 averages the graphics over it
+ * and the LEDs switch as the ticker runs under them */
+const LED = { rows: 62, aspect: 10.3, dot: 0.33, lod: 1.5 };
+/** How the screen shines (HDR; the tone mapping rolls off the brightest LEDs). Led: a lit
+ * LED. Glow: the soft light hugging the graphics, on the LEDs' lenses. Haze: the wide, faint
+ * light they spread through the glass. Off: unlit LEDs, a faint glimmer that shows the grid
+ * on the dark glass */
+const LIGHT = { led: 3.2, glow: 0.6, haze: 0.75, off: 0.045 };
+const LED_COLOR = new Color(0xff6b03); // the site's orange (linear)
+const LED_OFF = new Color(0x8a7a70).multiplyScalar(LIGHT.off);
+const LED_GLSL = /* glsl */ `
+uniform vec4 visorGrid; // rows, aspect, dot, lod
+uniform vec3 visorLight; // led, glow, haze
+uniform vec3 visorColor, visorOff;
+uniform float visorFlicker; // the whole screen's brightness
+uniform vec3 visorGlitch; // a band of LED rows (from, to, in v) and its brightness
+float visorHash(vec2 c) {
+  return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
+}
+// The canvas carries the graphics in red, their glow in green and their haze in blue
+vec3 visorLeds(vec2 uv) {
   const vec2 s = vec2(1.0, 1.7320508);
+  vec2 scale = vec2(visorGrid.y, 1.0) * visorGrid.x;
+  vec2 p = uv * scale;
   vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
   vec4 h = vec4(p - c.xy * s, p - (c.zw + 0.5) * s);
-  vec2 q = abs(dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw);
-  return 0.5 - max(dot(q, s * 0.5), q.x); // 0 on a cell wall, 0.5 at its centre
-}
-float visorHexMask(vec2 uv) {
-  vec2 p = uv * vec2(visorHex.y, 1.0) * visorHex.x;
-  float fw = length(fwidth(p));
-  float wall = 1.0 - smoothstep(visorHex.z, visorHex.z + fw, visorHexEdge(p));
-  float inner = 1.0 - 2.0 * visorHex.z;
-  float mean = 1.0 - visorHex.w * (1.0 - inner * inner);
-  float mask = (1.0 - visorHex.w * wall) / mean; // the average brightness stays the same
-  return mix(mask, 1.0, smoothstep(0.25, 0.45, fw));
+  bool first = dot(h.xy, h.xy) < dot(h.zw, h.zw);
+  vec2 centre = first ? c.xy * s : (c.zw + 0.5) * s;
+  vec2 q = abs(first ? h.xy : h.zw);
+  float d = max(dot(q, s * 0.5), q.x); // 0 at the LED's centre, 0.5 on its cell's wall
+  float fw = length(fwidth(p)); // a screen pixel, in cells
+
+  // What this LED shows: the graphics averaged over its cell (an explicit level: the
+  // centre is the same all over the cell, so the derivatives would pick the wrong one)
+  // Mostly on or off, as an LED is: only the LEDs right on a letter's edge sit in between
+  float lit = smoothstep(0.25, 0.6, textureLod(emissiveMap, centre / scale, visorGrid.w).r);
+  float r = visorGrid.z;
+  // A one-pixel edge (fw is ~1.4 pixels across a diagonal): any softer and, this small, the
+  // edges would run over the gaps and the LEDs into each other
+  float edge = 0.35 * fw;
+  float dotMask = 1.0 - smoothstep(r - edge, r + edge, d);
+  float lens = 1.0 - 0.45 * (d / r) * (d / r); // brighter in the middle, like a domed LED
+  // Under ~3 screen pixels a cell would shimmer: there the grid fades into its average
+  float area = (r / 0.5) * (r / 0.5);
+  float far = smoothstep(0.35, 0.6, fw);
+  float shape = mix(dotMask * lens, area * 0.775, far);
+  float tone = 0.93 + 0.14 * visorHash(centre); // no two LEDs quite alike
+
+  vec3 leds = visorColor * (lit * shape * tone * visorLight.x);
+  // The glow and the haze are in the glass, even over the LEDs and the gaps: on the lenses
+  // alone they'd half-light the unlit LEDs round the graphics and blur their edges. Dithered
+  // by half a step: a wide, faint gradient in 8 bits would otherwise show bands
+  vec2 halo = texture2D(emissiveMap, uv).gb + (visorHash(gl_FragCoord.xy) - 0.5) / 255.0;
+  vec3 glow = visorColor * (max(halo.x, 0.0) * visorLight.y + max(halo.y, 0.0) * visorLight.z);
+  // A glitching band cuts out whole rows of LEDs (the row of the LED's centre)
+  float row = centre.y / scale.y;
+  float power = visorFlicker * mix(1.0, visorGlitch.z, step(visorGlitch.x, row) * step(row, visorGlitch.y));
+  vec3 off = visorOff * (mix(dotMask, area, far) * (1.0 - lit * min(power, 1.0)));
+  return (leds + glow) * power + off;
 }`;
 
 // Designer's 8:1 UV layout: u runs once round the glass (by arc length), its front centred
@@ -75,29 +116,95 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
   const ctx = canvas.getContext('2d')!;
   const texture = new CanvasTexture(canvas);
   texture.flipY = false;
-  texture.colorSpace = SRGBColorSpace;
+  texture.colorSpace = NoColorSpace; // data, not colour: coverage, glow and haze
   visor.material.emissive.set(0xffffff);
   visor.material.emissiveMap = texture;
-  visor.material.onBeforeCompile = (shader) => {
-    shader.uniforms.visorHex = { value: [HEX.rows, HEX.aspect, HEX.wall, HEX.depth] };
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HEX_GLSL}`)
-      .replace(
-        '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= visorHexMask( vEmissiveMapUv );',
-      );
+  const uniforms = {
+    visorGrid: { value: [LED.rows, LED.aspect, LED.dot, LED.lod] },
+    visorLight: { value: [LIGHT.led, LIGHT.glow, LIGHT.haze] },
+    visorColor: { value: LED_COLOR },
+    visorOff: { value: LED_OFF },
+    visorFlicker: { value: 1 },
+    visorGlitch: { value: [0, 0, 1] },
   };
-  visor.material.customProgramCacheKey = () => 'visor-hex';
+  visor.material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <emissivemap_pars_fragment>', `#include <emissivemap_pars_fragment>\n${LED_GLSL}`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= visorLeds( vEmissiveMapUv );');
+  };
+  visor.material.customProgramCacheKey = () => 'visor-leds';
   visor.material.needsUpdate = true;
+
+  // The screen's flicker. All the time, a very faint one, as an LED panel's driver gives: a
+  // wobble of a percent or so and a little jitter. And every few seconds (every: the wait,
+  // in s) it stutters like a panel with a loose connection: a few quick drops (drops), each
+  // to a dim level (dim) for a few frames (off, s) with the screen back on between them (on,
+  // s); some of the time (band: the odds) a band of LED rows cuts out instead of the whole
+  // screen. None when motion is reduced
+  const FLICKER = {
+    wobble: 0.012,
+    jitter: 0.012,
+    every: [4, 12],
+    drops: [2, 5],
+    dim: [0.08, 0.45],
+    off: [0.025, 0.07],
+    on: [0.03, 0.11],
+    band: 0.35,
+  };
+  // The ticker's band on the glass in v (top 90, 76 high, of 256), for the cut-out rows
+  const ROWS = { from: 0.33, to: 0.67, height: [0.05, 0.14] };
+  const between = ([a, b]: number[]) => a + Math.random() * (b - a);
+  type Drop = { until: number; level: number; band: number[] | null };
+  let clock = 0;
+  let stutterAt = between([2, 6]);
+  let drops: Drop[] = [];
+  function stutter(t: number) {
+    const out: Drop[] = [];
+    let band: number[] | null = null;
+    if (Math.random() < FLICKER.band) {
+      const height = between(ROWS.height);
+      const from = between([ROWS.from, ROWS.to - height]);
+      band = [from, from + height];
+    }
+    for (let i = Math.round(between(FLICKER.drops)); i > 0; i--) {
+      t += between(FLICKER.off);
+      out.push({ until: t, level: between(FLICKER.dim), band });
+      t += between(FLICKER.on);
+      out.push({ until: t, level: 1, band: null });
+    }
+    return out;
+  }
+  const glitch = uniforms.visorGlitch.value;
+  function flicker(dt: number) {
+    if (still) return 1;
+    clock += dt;
+    const wobble = Math.sin(clock * 9.1) * 0.5 + Math.sin(clock * 23.7 + 1.3) * 0.3 + Math.sin(clock * 3.3) * 0.2;
+    let f = 1 - FLICKER.wobble * (1 + wobble) - FLICKER.jitter * Math.random();
+    if (clock > stutterAt) {
+      drops = stutter(clock);
+      stutterAt = clock + between(FLICKER.every);
+    }
+    while (drops.length && clock > drops[0].until) drops.shift();
+    const drop = drops[0];
+    if (drop?.band) {
+      glitch[0] = drop.band[0];
+      glitch[1] = drop.band[1];
+      glitch[2] = drop.level;
+    } else {
+      glitch[2] = 1;
+      if (drop) f *= drop.level;
+    }
+    return f;
+  }
 
   const strip = document.createElement('canvas');
   const ink = strip.getContext('2d')!;
-  // The light's glow on the glass: a soft orange halo baked once per message (the strip's
-  // shadow only) and laid under the sharp graphics. Blur: the halo's softness (canvas
-  // shadowBlur); passes: shadows stacked for a denser core (the texture is decoded from
-  // sRGB, so a faint halo all but disappears); alpha: its strength; pad: room above and
-  // below the band for it
-  const GLOW = { blur: 14, passes: 1, alpha: 0.9, pad: 24 };
+  // The light in the glass, baked once per message from the strip's shadow alone: a soft
+  // glow close round the graphics (green) and a wide haze that spreads over most of the
+  // glass (blue). Blurs: their softness (canvas shadowBlur); alpha: their strength; pad: room
+  // above and below the band for the haze (the glass is 256 high, the band 76 at 90)
+  const GLOW = { glow: 10, haze: 60, alpha: 1, pad: 88 };
   const glow = document.createElement('canvas');
   const halo = glow.getContext('2d')!;
   const font = 'bold 52px ui-monospace, Menlo, monospace';
@@ -125,7 +232,7 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     strip.width = items.reduce((sum, item) => sum + item.width, 0);
     strip.height = 76;
     ink.font = font;
-    ink.fillStyle = '#ff6b03';
+    ink.fillStyle = '#ff0000'; // coverage: the shader colours it
     let x = 0;
     for (const { rows, text, width } of items) {
       rows.forEach((row, y) => {
@@ -141,10 +248,11 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     glow.width = strip.width;
     glow.height = strip.height + GLOW.pad * 2;
     const off = glow.width * 4;
-    halo.shadowColor = '#ff6b03';
-    halo.shadowBlur = GLOW.blur;
     halo.shadowOffsetX = off;
-    for (let pass = 0; pass < GLOW.passes; pass++) {
+    halo.globalCompositeOperation = 'lighter'; // each into its own channel
+    for (const [color, blur] of [['#00ff00', GLOW.glow], ['#0000ff', GLOW.haze]] as const) {
+      halo.shadowColor = color;
+      halo.shadowBlur = blur;
       for (const k of still ? [0] : [-1, 0, 1]) halo.drawImage(strip, k * strip.width - off, GLOW.pad);
     }
     lastPixel = -1;
@@ -165,6 +273,7 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
   back.addColorStop(1, 'black');
 
   return (dt: number) => {
+    uniforms.visorFlicker.value = flicker(dt);
     const now = Date.now();
     if (now >= nextFetch) {
       nextFetch = now + 10 * 60_000;
@@ -199,19 +308,20 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
       ctx.globalAlpha = GLOW.alpha;
       ctx.drawImage(glow, -strip.width / 2, -strip.height / 2 - GLOW.pad);
       ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, not over them
       ctx.drawImage(strip, -strip.width / 2, -strip.height / 2);
       ctx.restore();
       texture.needsUpdate = true;
       return;
     }
-    let x = left + 24 - pixel;
-    x -= Math.ceil(x / strip.width) * strip.width; // the first copy starts at or left of u 0
-    for (; x < canvas.width; x += strip.width) {
-      ctx.globalAlpha = GLOW.alpha;
-      ctx.drawImage(glow, x, top - GLOW.pad);
-      ctx.globalAlpha = 1;
-      ctx.drawImage(strip, x, top);
-    }
+    let first = left + 24 - pixel;
+    first -= Math.ceil(first / strip.width) * strip.width; // the first copy starts at or left of u 0
+    ctx.globalAlpha = GLOW.alpha;
+    for (let x = first; x < canvas.width; x += strip.width) ctx.drawImage(glow, x, top - GLOW.pad);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, not over them
+    for (let x = first; x < canvas.width; x += strip.width) ctx.drawImage(strip, x, top);
+    ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = back;
     ctx.fillRect(0, top - GLOW.pad, canvas.width, band + GLOW.pad * 2);
     texture.needsUpdate = true;

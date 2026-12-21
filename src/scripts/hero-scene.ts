@@ -4,8 +4,8 @@
  *   a pivot at the neck. The head follows the mouse, the body takes a little of the turn;
  *   after a few seconds without the mouse he looks around on his own and breathes slightly.
  * - behind him the sticker graphics (public/images/home/hero-bg.jpg, an equirect 2:1
- *   picture) on a virtual sphere — tiled, a little fisheye at the edges, the top bent like a
- *   curved screen — that turns with
+ *   picture) on a virtual sphere — tiled, seen evenly (on a wide screen; a phone's is a
+ *   little fisheye), the top bent like a curved screen — that turns with
  *   (by default against) the head.
  *
  * The settings and the background picture come from the CMS (Home page → Hero (3D,
@@ -34,7 +34,7 @@ const DEFAULTS = {
   bgRotationStrength: 0.45, // background turn relative to the head (1 = same angle)
   bgSameDirection: false, // false = the background turns against the head
   bgTiles: 4, // picture repeats round the sphere and top to bottom
-  bgFisheye: 0.14, // edge distortion, 0..1
+  bgFisheye: 0.14, // edge distortion on a tall (phone) screen, 0..1; a wide one has none
   bgBendTop: 0.4, // the top bends like a curved screen (rows bow down towards the sides), 0..1
   bgFovDeg: 84, // background field of view (smaller = bigger graphics)
   bgOpacity: 0.9, // graphics over white, 0..1
@@ -48,9 +48,8 @@ export type HeroSettings = typeof DEFAULTS;
 
 // TEST: the sphere's fresnel edge glow, 0 (off) … 1 (strong)
 const FRESNEL = 0.8;
-// TEST: the sphere's edges — an extra warp that only grows near them (0 = off), and a soft
-// blur that grows towards them (0 = off, 1 = about 7 px at the corners, 2.5 ≈ 17 px)
-const EDGE_WARP = 0.35;
+// TEST: the sphere's edges — a soft blur that grows towards them (0 = off, 1 = about 7 px at
+// the corners, 2.5 ≈ 17 px)
 const EDGE_BLUR = 2.5;
 
 // Part of the model kept in frame: from the chest to just above the head (model units,
@@ -67,7 +66,7 @@ uniform sampler2D map;
 uniform float tiles, opacity, tanH, aspect, fish, bendTop, portrait;
 uniform mat3 rot;
 // TEST: fresnel — the sphere's edge glows like glass seen at a grazing angle (0 = off)
-uniform float fresnel, edgeWarp, edgeBlur;
+uniform float fresnel, edgeBlur;
 varying vec2 vUv;
 void main(){
   vec2 p = vUv * 2.0 - 1.0;
@@ -84,16 +83,20 @@ void main(){
     float th = r * atan(tanH) * (1.0 + fish * r2);
     d = normalize(rot * vec3(sin(th) * p / r, -cos(th)));
   } else {
+    // a wide screen: an even view of the sphere, no lens. The angle from the centre grows in
+    // step with the distance on screen, the same in every direction, so the graphics keep
+    // one size from the middle out to the edges (a flat perspective view this wide would
+    // shrink the middle and stretch the sides, like looking down a tunnel). The screen's
+    // height spans the field of view
     p.x *= aspect;
     r2 = dot(p, p) / (1.0 + aspect * aspect);   // 0 at the centre, 1 in the corners
-    vec2 q = p * (1.0 + fish * 3.0 * r2);       // barrel: rays pushed out at the edges
-    // TEST: edge warp — nothing in the middle, stretching harder and harder near the edges
-    q *= 1.0 + edgeWarp * 2.0 * r2 * r2 * r2;
+    vec2 a = p * atan(tanH);
     // top bend: towards the top, the further out to the sides the higher it samples, so
     // rows there bow down at the sides like the top of a curved screen
     float top = smoothstep(0.0, 1.0, vUv.y);
-    q.y += bendTop * 2.25 * top * top * (p.x / aspect) * (p.x / aspect);
-    d = normalize(rot * vec3(q * tanH, -1.0));
+    a.y += bendTop * 0.7 * top * top * (p.x / aspect) * (p.x / aspect);
+    float th = max(length(a), 1e-4);
+    d = normalize(rot * vec3(sin(th) * a / th, -cos(th)));
   }
   float lon = atan(d.x, -d.z);
   float lat = asin(clamp(d.y, -1.0, 1.0));
@@ -207,7 +210,6 @@ export function mountHeroScene(o: {
   const bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const bgUniforms = {
     fresnel: { value: FRESNEL },
-    edgeWarp: { value: EDGE_WARP },
     edgeBlur: { value: EDGE_BLUR },
     map: { value: null as THREE.Texture | null },
     tiles: { value: 1 },
