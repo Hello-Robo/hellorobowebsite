@@ -32,7 +32,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { reducedMotion, isDesktop } from './media-query';
-import { ledStrip, ledTick, ledUniforms, ledUse } from './robot-led';
+import { mountVisor } from './hero-visor';
 import { ROBOT_MODEL } from './robot-model';
 
 // Native dimensions of the designer's GLB, in metres. Frame the shoulders
@@ -69,6 +69,9 @@ export interface RobotOptions {
   /** he blinks now and then, at random (every 2–8 s, sometimes twice in a row): the
    *  projector light goes out for a moment and comes back */
   blink?: boolean;
+  /** the text his visor's ticker runs, between the visitor's city, weather and time (the
+   *  hero's LED visor, hero-visor.ts); read every frame, so it can change (a new episode) */
+  visorText?: () => string;
   /** an accessible name for the canvas (it stands in for a photo) */
   label?: string;
   onLive?: () => void;
@@ -215,11 +218,6 @@ export function mountRobot(o: RobotOptions) {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.setClearColor(0x000000, 0);
 
-  // the LED strip round his head (robot-led.ts); seen from
-  // behind, its seam (where the dots wrap round) moves to the front, out of view
-  ledUse();
-  ledUniforms.ledBack.value = o.view === 'back' ? 1 : 0;
-
   const scene = new Scene();
   // The camera sees the robot from behind. Put the projection screen on +Z,
   // ahead of its face, with only a little bounced light in the auditorium.
@@ -269,6 +267,10 @@ export function mountRobot(o: RobotOptions) {
     return 1;
   };
   let beam: ReturnType<typeof makeBeam> | null = null;
+  // the visor's LED ticker, and the text and time it last had
+  let updateVisor: ReturnType<typeof mountVisor>;
+  let visorText = '';
+  let last = 0;
   const from = new Vector3();
   const to = new Vector3();
 
@@ -297,7 +299,10 @@ export function mountRobot(o: RobotOptions) {
   };
 
   const draw = (s: number) => {
-    ledTick(s, reduced);
+    const text = o.visorText?.() ?? '';
+    if (text !== visorText) updateVisor?.setTexts([(visorText = text)]);
+    updateVisor?.(Math.min(0.1, Math.max(0, s - last)));
+    last = s;
     if (head) {
       const p = o.head(reduced ? 0 : s);
       head.rotation.set(p.pitch, p.yaw, p.roll, 'YXZ');
@@ -346,8 +351,10 @@ export function mountRobot(o: RobotOptions) {
       head = root.getObjectByName('head') ?? null;
       const visor = head?.getObjectByName('Visor');
       if (!head || !(visor instanceof ThreeMesh) || !(visor.material instanceof MeshStandardMaterial)) return fail();
-      // The episode lettering adds emitted light on the existing visor.
-      visor.material.onBeforeCompile = ledStrip;
+      // the hero's LED visor; seen from behind, it faces the camera at u 0 (its seam, where
+      // the tape wraps round, at the front, out of view)
+      visorText = o.visorText?.() ?? '';
+      updateVisor = mountVisor(head, reduced, [visorText], o.view === 'back' ? 0 : 0.5);
       if (o.beam && head) {
         // from the front of his face: the head's middle height, just ahead of it
         beam = makeBeam();
@@ -364,6 +371,8 @@ export function mountRobot(o: RobotOptions) {
       draw(0);
       requestAnimationFrame(() => o.onLive?.());
       run();
+      // with reduced motion, one still frame, drawn again each minute for the visor's clock
+      if (reduced) setInterval(() => draw(0), 60_000);
     },
     fail,
   );

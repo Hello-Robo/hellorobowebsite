@@ -21,7 +21,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { reducedMotion, isDesktop } from './media-query';
-/** Defaults (the prototype's tuned values); the CMS overrides all but head */
+/** The scene's settings, fixed here; the CMS (Home page → Hero) sets only the background
+ * picture and the visor texts */
 const DEFAULTS = {
   head: 'head', // the object that turns as the head (its origin is on the neck's axis)
   maxYawDeg: 55, // head turn left / right
@@ -30,13 +31,13 @@ const DEFAULTS = {
   torsoShare: 0.15, // share of the turn taken by the whole body
   idleAfterMs: 4000, // looks around on his own after this long without the mouse
   robotScale: 1.197, // scaled around the frame centre
-  robotLiftOfFrame: -0.22, // vertical shift, share of the frame's height
+  robotLiftOfFrame: -0.13, // vertical shift, share of the frame's height
   bgRotationStrength: 0.45, // background turn relative to the head (1 = same angle)
   bgSameDirection: false, // false = the background turns against the head
   bgTiles: 4, // picture repeats round the sphere and top to bottom
-  bgFisheye: 0.14, // edge distortion on a tall (phone) screen, 0..1; a wide one has none
+  bgFisheye: 0.35, // edge distortion on a tall (phone) screen, 0..1; a wide one has none
   bgBendTop: 0.4, // the top bends like a curved screen (rows bow down towards the sides), 0..1
-  bgFovDeg: 84, // background field of view (smaller = bigger graphics)
+  bgFovDeg: 96, // background field of view (smaller = bigger graphics)
   bgOpacity: 0.9, // graphics over white, 0..1
   // the visor ticker's texts (CMS); none set = the time, city and weather alone. No
   // defaults here, so a text cleared in the CMS stays gone

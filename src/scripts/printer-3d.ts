@@ -136,6 +136,10 @@ export function mountPrinter(o: PrinterOptions) {
   let ready = false;
   let zoom = 0;
   let target = 0;
+  // The camera's window onto the robot's frame (size() measures it). Zoomed in, the window
+  // slides up so he sits lower on screen, ZOOM_DROP design px (--px: 100 at 1728 wide)
+  const ZOOM_DROP = 100;
+  const view = { fullWidth: 1, fullHeight: 1, x: 0, y: 0, width: 1, height: 1, px: 1 };
   const frameRobot = () => {
     const t = zoom * zoom * (3 - 2 * zoom);
     const angle = 0.55 - 0.53 * t;
@@ -148,6 +152,7 @@ export function mountPrinter(o: PrinterOptions) {
     const distance = 2.85 * Math.pow(closeDistance / 2.85, t);
     camera.position.set(Math.sin(angle) * distance, y + 0.12 - 0.09 * t, z - Math.cos(angle) * distance);
     camera.lookAt(0, y, z);
+    camera.setViewOffset(view.fullWidth, view.fullHeight, view.x, view.y - ZOOM_DROP * view.px * t, view.width, view.height);
   };
 
   // ── The receipt strip: a grid whose rows each carry a fixed line of the receipt (so the
@@ -242,8 +247,22 @@ export function mountPrinter(o: PrinterOptions) {
     gtao.setSize(Math.ceil(resolution.x / 2), Math.ceil(resolution.y / 2));
     // Project beyond the original camera frame so the shoulders can extend
     // into the rest of the contact section without a hard column edge.
-    camera.setViewOffset(frame.offsetWidth || w, frame.offsetHeight || h,
-      -frame.offsetLeft, -frame.offsetTop, w, h);
+    // one design px (--px) in screen px
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:calc(1000 * var(--px))';
+    o.host.append(probe);
+    const px = probe.offsetWidth / 1000 || 1;
+    probe.remove();
+    Object.assign(view, {
+      fullWidth: frame.offsetWidth || w,
+      fullHeight: frame.offsetHeight || h,
+      x: -frame.offsetLeft,
+      y: -frame.offsetTop,
+      width: w,
+      height: h,
+      px,
+    });
+    frameRobot();
     moved = true;
   };
 
