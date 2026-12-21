@@ -34,6 +34,9 @@ const episodes = (await getCollection('episodes', (e) => e.data.listed !== false
   .sort((a, b) => b.data.number - a.data.number)
   .slice(0, 3);
 const positions = (await getCollection('positions')).sort((a, b) => a.data.order - b.data.order).slice(0, 1);
+// the robot's visor runs the hero's ticker, with its texts (CMS: Home page → Hero → Visor)
+const hero = (await getCollection('home'))[0]?.data.hero;
+const visorTexts = JSON.stringify([hero?.visorText1, hero?.visorText2, hero?.visorText3].filter(Boolean));
 
 const up = (s: string) => s.toUpperCase();
 const now = new Date();
@@ -185,7 +188,7 @@ const services = [
   <div class="contact__bg" aria-hidden="true">
     <div class="contact__log contact__log--a" data-log="a"></div>
     <div class="contact__log contact__log--b" data-log="b"></div>
-    <div class="contact__printer-3d" data-printer-3d><span class="contact__robot-frame" aria-hidden="true"></span></div>
+    <div class="contact__printer-3d" data-printer-3d data-visor-texts={visorTexts}><span class="contact__robot-frame" aria-hidden="true"></span></div>
   </div>
 
   <!-- Start: three ways in -->
@@ -294,7 +297,8 @@ const services = [
         near.disconnect();
         import('../../scripts/printer-3d')
           .then(({ mountPrinter }) => {
-            const printer = mountPrinter({ host, block, className: 'contact__printer-canvas' });
+            const visorTexts = JSON.parse(host.dataset.visorTexts || '[]') as string[];
+            const printer = mountPrinter({ host, block, className: 'contact__printer-canvas', visorTexts });
             if (!printer) return;
             printers.set(block, printer);
             const pending = pendingReceipts.get(block);

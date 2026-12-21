@@ -1,5 +1,6 @@
 /** Contact robot. The camera travels from a rear three-quarter view to the
- * backpack rollers, where a submitted project brief prints its receipt. */
+ * backpack rollers, where a submitted project brief prints its receipt. His visor runs the
+ * hero's LED ticker (src/scripts/hero-visor.ts), turned to face the camera behind him. */
 import {
   ACESFilmicToneMapping,
   Clock,
@@ -37,6 +38,7 @@ import { drawReceipt, type ReceiptData } from './receipt';
 import { sfx } from './sound';
 import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
+import { mountVisor } from './hero-visor';
 
 // Model coordinates in metres. The backpack faces -Z and the roller gap is at Y = 0.811.
 const PAPER_W = 0.081;
@@ -76,6 +78,8 @@ export interface PrinterOptions {
   host: HTMLElement;
   className: string;
   block: HTMLElement;
+  /** the visor ticker's texts, as on the hero (CMS: Home page → Hero → Visor: text 1–3) */
+  visorTexts?: string[];
   onLive?: () => void;
   onFail?: () => void;
 }
@@ -240,6 +244,7 @@ export function mountPrinter(o: PrinterOptions) {
     // into the rest of the contact section without a hard column edge.
     camera.setViewOffset(frame.offsetWidth || w, frame.offsetHeight || h,
       -frame.offsetLeft, -frame.offsetTop, w, h);
+    moved = true;
   };
 
   new GLTFLoader().load(
@@ -277,6 +282,8 @@ export function mountPrinter(o: PrinterOptions) {
         }
       });
       scene.add(model);
+      // u 0 is the back of his visor: there the ticker faces the camera behind him
+      updateVisor = mountVisor(model, reducedMotion, o.visorTexts ?? [], 0);
       ready = true;
       o.host.appendChild(canvas);
       size();
@@ -292,7 +299,13 @@ export function mountPrinter(o: PrinterOptions) {
   );
 
   const clock = new Clock();
+  let updateVisor: ((dt: number) => void) | undefined;
+  // The ambient occlusion and the shadows only change when the camera or the paper moves (or
+  // the canvas resizes): while the visor's ticker alone runs, they're kept from the last time
+  let moved = true;
+  renderer.shadowMap.autoUpdate = false;
   const draw = (dt: number) => {
+    if (zoom !== target || fed !== feedTarget) moved = true;
     const delta = Math.min(Math.abs(target - zoom), dt / 0.95);
     zoom += Math.sign(target - zoom) * delta;
     if (fed !== feedTarget) {
@@ -301,9 +314,14 @@ export function mountPrinter(o: PrinterOptions) {
       paper.visible = fed > 0;
     }
     frameRobot();
-    // Only the normal/depth and AO passes are needed. The chassis samples AO directly.
-    // @ts-expect-error With output Off, GTAOPass does not use the composer buffers.
-    gtao.render(renderer, null, null);
+    updateVisor?.(dt);
+    if (moved) {
+      moved = false;
+      renderer.shadowMap.needsUpdate = true;
+      // Only the normal/depth and AO passes are needed. The chassis samples AO directly.
+      // @ts-expect-error With output Off, GTAOPass does not use the composer buffers.
+      gtao.render(renderer, null, null);
+    }
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   };
@@ -315,8 +333,15 @@ export function mountPrinter(o: PrinterOptions) {
     raf = 0;
     if (!ready || !visible || document.hidden) return;
     draw(clock.getDelta());
-    if (fed !== feedTarget || zoom !== target) raf = requestAnimationFrame(loop);
+    // the visor's ticker keeps it drawing; with reduced motion it stands still (see below)
+    if (fed !== feedTarget || zoom !== target || !reducedMotion) raf = requestAnimationFrame(loop);
   };
+  // Reduced motion: the ticker stands still, a single line with the time, redrawn each minute
+  if (reducedMotion) {
+    setInterval(() => {
+      if (ready && visible && !document.hidden && !raf) draw(0);
+    }, 60_000);
+  }
   const run = () => {
     if (raf || !ready || !visible || document.hidden) return;
     clock.getDelta();
@@ -369,6 +394,7 @@ export function mountPrinter(o: PrinterOptions) {
       revision++;
       feedTarget = fed = 0;
       paper.visible = false;
+      moved = true; // its shadow goes with it
     }
     run();
   };

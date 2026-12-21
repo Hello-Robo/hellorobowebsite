@@ -1,15 +1,25 @@
 import * as THREE from 'three';
 
+/** The hero's light. His panels are near-white lacquer, so the tone mapping turns them to
+ * paper white wherever light pours in from everywhere at once; this lights them from a few
+ * directions instead, so every curve runs from bright to a soft grey and the panel lines and
+ * seams show. Key: a warm light high on his left (our right), slightly in front, raking
+ * across the panels. Rim: a cool light from behind on the other side, an edge round his
+ * outline. Fill: the studio's reflections at about half strength and a faint sky, so the
+ * shadow side stays a readable grey, not black */
+const LIGHT = { exposure: 0.92, environment: 0.5, key: 1.35, rim: 1.6, sky: 0.1 };
+
 export function lightRobotStudio(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = LIGHT.exposure;
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(studioEnvironment(), 0.02).texture;
+  scene.environmentIntensity = LIGHT.environment;
   pmrem.dispose();
-  const key = new THREE.DirectionalLight(0xffffff, 1.6 * Math.PI);
-  key.position.set(1.2, 2.0, 2.2);
-  const rim = new THREE.DirectionalLight(0xffd9c4, 1.7 * Math.PI);
-  rim.position.set(-1.6, 1.4, -1.8);
-  scene.add(key, rim, new THREE.HemisphereLight(0xffffff, 0x8a8580, 0.35 * Math.PI));
+  const key = new THREE.DirectionalLight(0xfff0e2, LIGHT.key * Math.PI);
+  key.position.set(1.7, 2.3, 1.4);
+  const rim = new THREE.DirectionalLight(0xdce6ff, LIGHT.rim * Math.PI);
+  rim.position.set(-1.8, 1.3, -1.6);
+  scene.add(key, rim, new THREE.HemisphereLight(0xf4f6ff, 0x5a544f, LIGHT.sky * Math.PI));
 }
 
 /** The reflections on his lacquer: a photo studio instead of a generic room — a grey cyc,
