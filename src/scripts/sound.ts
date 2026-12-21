@@ -1,6 +1,7 @@
 /**
  * Sound design — after toyfight.co and pensatori-irrazionali.com: short, quiet UI sounds,
- * synthesized in the browser (Web Audio), so there are no audio files to load or license.
+ * synthesized in the browser (Web Audio), so there are no audio files to load or license;
+ * only the printer is a recording (public/sounds), loaded by the pages that have it.
  *
  * Every play varies (pitch / level / timing nudged at random):
  *  click    a tiny, quiet tick on press, matched to toyfight.co's button sound: a ~3.1 kHz
@@ -8,9 +9,8 @@
  *  error    a low two-note "nope" when the contact form shows an error, or an NDA project is
  *           clicked (it can't open)
  *  success  a rising three-note robot chirp when the form is sent
- *  print    the contact printer feeding a receipt, as a clock movement: struck metallic
- *           tick-tocks, speeding up and slowing down with the paper (as long as the caller
- *           says)
+ *  print    the contact printer feeding a receipt: a recording of paper rolling through,
+ *           as long as the caller says, ending as the paper leaves the rollers (see paper)
  *
  * Browsers only let a page make sound after the visitor has clicked, tapped or pressed a key,
  * so everything is silent until then (on desktop the audio is set up at once, so it plays
@@ -55,12 +55,43 @@ function init() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 
+/** The recorded sounds, by name */
+const RECORDED: Partial<Record<Name, string>> = { print: '/sounds/paper-feed.mp3' };
+const recorded: Partial<Record<Name, { data: Promise<ArrayBuffer>; buffer?: Promise<AudioBuffer> }>> = {};
+
+/** Starts loading a recorded sound, so it's there when it's wanted: called by the pages
+ * that play it (the contact printer), not every page */
+export function preload(name: Name) {
+  const url = RECORDED[name];
+  if (!url || recorded[name]) return;
+  const data = fetch(url).then((res) => {
+    if (!res.ok) throw new Error(`${res.status}`);
+    return res.arrayBuffer();
+  });
+  data.catch(() => {});
+  recorded[name] = { data };
+  decoded(name);
+}
+
+/** A recorded sound, ready to play (decoded once there's audio) */
+function decoded(name: Name) {
+  const entry = recorded[name];
+  if (!entry || !ctx) return null;
+  const audio = ctx;
+  entry.buffer ??= entry.data.then((data) => audio.decodeAudioData(data));
+  entry.buffer.catch(() => {});
+  return entry.buffer;
+}
+
 /** has the visitor clicked / tapped / pressed a key on this page yet */
 const activated = () => navigator.userActivation?.hasBeenActive ?? !!ctx;
 
 /** the audio starts on the visitor's first click / tap / key */
 function unlock() {
-  if (!ctx) init();
+  if (!ctx) {
+    init();
+    for (const name of Object.keys(recorded) as Name[]) decoded(name);
+  }
   if (!ctx) return;
   if (ctx.state !== 'running') {
     ctx.resume().catch(() => {});
@@ -98,23 +129,6 @@ function tone(at: number, f0: number, f1: number, dur: number, vol: number, wave
   o.connect(g).connect(out);
   o.start(at);
   o.stop(at + dur + 0.02);
-}
-
-/** a burst of noise through a band around `freq` */
-function burst(at: number, freq: number, dur: number, vol: number) {
-  if (!ctx || !out || !noise) return;
-  const s = ctx.createBufferSource();
-  s.buffer = noise;
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.value = freq;
-  band.Q.value = 6;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(vol, at);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  s.connect(band).connect(g).connect(out);
-  s.start(at);
-  s.stop(at + dur + 0.01);
 }
 
 /** The click: a ~1.5 ms sine blip at `freq` (down 37 dB by then), a faint ring of the same
@@ -192,7 +206,7 @@ export function sfx(name: Name, seconds = 6) {
       tone(t + 0.11 * d, 150 * p, 135 * p, 0.13 * d, 0.3 * v);
       break;
     case 'print':
-      printing(t, seconds, v);
+      paper(t, seconds, v);
       break;
     case 'success': {
       const q = vary(0.04);
@@ -204,66 +218,48 @@ export function sfx(name: Name, seconds = 6) {
   }
 }
 
-/** One tick of a clock movement at `at`: a tiny dry impact ringing through the small metal
- * parts — a 2 ms noise click through a few narrow resonances (no tones, so it sounds struck,
- * not beeped). `pitch` sets the metal, `vol` the strength */
-function clockTick(at: number, pitch: number, vol: number) {
-  if (!ctx || !out || !noise) return;
-  const src = ctx.createBufferSource();
-  src.buffer = noise;
-  const hit = ctx.createGain();
-  hit.gain.setValueAtTime(vol, at);
-  hit.gain.exponentialRampToValueAtTime(0.0001, at + 0.002);
-  src.connect(hit);
-  // the parts it rings: three narrow bands, each with its own ring time
-  for (const [f, q, level] of [
-    [2350, 28, 1],
-    [3900, 32, 0.7],
-    [6100, 24, 0.45],
-  ]) {
-    const band = ctx.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = f * pitch;
-    band.Q.value = q;
-    const g = ctx.createGain();
-    g.gain.value = level * 5;
-    hit.connect(band).connect(g).connect(out);
-  }
-  // and the dry edge of the impact itself
-  const edge = ctx.createBiquadFilter();
-  edge.type = 'highpass';
-  edge.frequency.value = 3000;
-  const eg = ctx.createGain();
-  eg.gain.value = 0.5;
-  hit.connect(edge).connect(eg).connect(out);
-  src.start(at);
-  src.stop(at + 0.01);
-}
+/** The paper-feed recording (public/sounds/paper-feed.mp3, ~9 s of paper rolling through),
+ * in seconds: where the rolling starts; where its ending is taken from, and the click of the
+ * paper leaving the rollers in it; the crossfade between the two. Level: as recorded */
+const PAPER = { start: 0.18, ending: 8.9, out: 9.2, fade: 0.1, level: 1 };
 
-/** The printer at work for `dur` s from `at`, as a clock movement: the escapement's
- * tick and tock in turn (the tock a little lower and softer), each followed a few ms later
- * by the faint click of the wheel dropping onto the next tooth. It starts slowly, settles
- * into a quick even beat and slows to a stop with the paper */
-function printing(at: number, dur: number, vol: number) {
-  if (!ctx || !out) return;
-  const end = at + dur;
-  const RAMP = 0.6;
-  /** seconds between beats at full speed */
-  const BEAT = 0.13;
-  let tick = true;
-  for (let t = at + 0.08; t < end - 0.05; ) {
-    const k = Math.min(1, (t - at) / RAMP, (end - t) / RAMP); // 0 → 1 → 0 with the speed
-    const pitch = (tick ? 1 : 0.86) * vary(0.015);
-    const v = (tick ? 1 : 0.75) * (0.7 + 0.3 * k) * vary(0.1) * vol;
-    clockTick(t, pitch, 0.9 * v);
-    clockTick(t + 0.011 * vary(0.15), pitch * 1.18, 0.3 * v); // the drop
-    tick = !tick;
-    t += (BEAT + (1 - k) * 0.12) * vary(0.02);
-  }
-  // the button going down at the start, a last tick as the paper comes to rest
-  burst(at, 1800, 0.02, 0.35 * vol);
-  tone(at, 160, 110, 0.05, 0.1 * vol, 'sine');
-  clockTick(end, 0.8, 0.8 * vol);
+/** The printer feeding a receipt for `dur` s from `at`: the recording from its start for as
+ * long as the paper runs, crossfaded into its own ending so the paper leaves the rollers
+ * just as the receipt stops. Played as soon as it's loaded (shortened if it's late); not at
+ * all if it can't load */
+function paper(at: number, dur: number, vol: number) {
+  const buffer = decoded('print');
+  if (!buffer) return;
+  buffer.then(
+    (recording) => {
+      if (!ctx) return;
+      const audio = ctx;
+      const stop = at + dur; // the receipt stops
+      const start = Math.max(at, audio.currentTime + 0.005);
+      if (start >= stop) return;
+      const level = PAPER.level * vol;
+      const join = stop - (PAPER.out - PAPER.ending); // the ending comes in here
+      // an equal-power crossfade (a quarter sine out, one in): paper is noise, and a straight
+      // one would dip in the middle
+      const curve = (fadeIn: boolean) =>
+        Float32Array.from({ length: 32 }, (_, i) => level * Math.sin(((fadeIn ? i : 31 - i) / 31) * (Math.PI / 2)));
+      const play = (offset: number, from: number, fade: 'in' | 'out' | null) => {
+        const source = audio.createBufferSource();
+        source.buffer = recording;
+        const gain = audio.createGain();
+        gain.gain.value = fade === 'in' ? 0 : level;
+        if (fade) gain.gain.setValueCurveAtTime(curve(fade === 'in'), join, PAPER.fade);
+        source.connect(gain).connect(audio.destination); // the full sound: not through the soft top
+        source.start(from, offset);
+        if (fade === 'out') source.stop(join + PAPER.fade + 0.01);
+      };
+      // the rolling, from its start, out under the ending
+      if (start < join) play(PAPER.start + (start - at), start, 'out');
+      // the ending (from part way in, if it's that late)
+      play(PAPER.ending + Math.max(0, start - join), Math.max(start, join), start < join ? 'in' : null);
+    },
+    () => {},
+  );
 }
 
 /** 1 ± up to `amount`, at random */

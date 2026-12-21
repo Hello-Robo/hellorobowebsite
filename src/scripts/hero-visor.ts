@@ -1,8 +1,36 @@
 import { CanvasTexture, Color, Mesh, MeshStandardMaterial, NoColorSpace, type Object3D } from 'three';
 import { SPRITES } from './robot-sprites';
 
-/** The sprite in front of each CMS text, by its place (1–3) */
+/** The micrographics in front of the CMS texts (robot-sprites.ts): a random one each time */
 const TEXT_ICONS = ['arrows', 'barcode', 'hr'];
+
+/** A random order that never runs dry, for n choices: round after round of all n, each round
+ * shuffled anew, so every one comes up before any comes back, and never the same one twice
+ * in a row from one round to the next. pick(i): the i-th (any whole number: the tape runs
+ * both ways), the same however often it's asked. Only the rounds near the last one asked
+ * for are kept */
+function shuffled(n: number) {
+  const rounds = new Map<number, number[]>();
+  return (i: number) => {
+    const r = Math.floor(i / n);
+    let round = rounds.get(r);
+    if (!round) {
+      round = [...Array(n).keys()];
+      for (let j = n - 1; j > 0; j--) {
+        const k = Math.floor(Math.random() * (j + 1));
+        [round[j], round[k]] = [round[k], round[j]];
+      }
+      const before = rounds.get(r - 1);
+      const after = rounds.get(r + 1);
+      if (n > 2 && before && round[0] === before[n - 1]) [round[0], round[1]] = [round[1], round[0]];
+      if (n > 2 && after && round[n - 1] === after[0]) [round[n - 1], round[n - 2]] = [round[n - 2], round[n - 1]];
+      rounds.set(r, round);
+      rounds.delete(r - 4);
+      rounds.delete(r + 4);
+    }
+    return round[i - r * n];
+  };
+}
 
 /** The graphics that run between the CMS texts (Figma: Hello Robo Website 2026 → "strip"):
  * orange on black, exported at 1× into public/images/visor, with their sizes (px) so the
@@ -11,7 +39,7 @@ const TEXT_ICONS = ['arrows', 'barcode', 'hr'];
  * Scale: design units to one of their pixels, the same for all so they keep their sizes to
  * each other from Figma (0.495: the globe group, the tallest, ~51 LEDs high; the octagons
  * and ステレオ a little over a capital letter). Gap: dark design units either side. With no
- * CMS texts they run alone; with motion reduced, the first stands still on the visor */
+ * CMS texts they run alone; with motion reduced, one of them, at random, stands still on the visor */
 const ART = {
   files: [
     ['/images/visor/art-1.png', 407, 245, 2.6], // globe and bubbles
@@ -246,7 +274,7 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     return f;
   }
 
-  // The side of the glass that faces the camera (face, in u; still: the first graphic, there).
+  // The side of the glass that faces the camera (face, in u; still: a graphic, there).
   // Moving, the ticker runs all the way round the head, starting just left of it; it comes
   // round from and goes off into the far side (the seam), out of view, under a short fade
   const width = Math.round(448 * S);
@@ -305,41 +333,44 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
   // number of LED columns wide, so every piece falls on the grid the same way
   type Piece = { width: number; glow: (x: number) => void; ink: (x: number) => void };
 
-  /** A piece of text: a CMS text and the sprite in front of it, laid out in design units */
-  function textPiece(parts: string[][]) {
+  /** A piece of the ticker's band (76 design units high, at 90 on the glass): `width` design
+   * units wide, drawn by draw in design units, in red (coverage: the shader colours it) */
+  function bandPiece(width: number, draw: (ink: CanvasRenderingContext2D) => void): Piece {
     const strip = document.createElement('canvas');
-    const ink = strip.getContext('2d')!;
-    ink.font = font;
-    const items = parts.map(([icon, label]) => {
-      const rows = SPRITES[icon];
-      const text = label; // as written: the CMS texts keep their case
-      const width = rows[0].length * 4 + 20 + Math.ceil(ink.measureText(text).width) + 30;
-      return { rows, text, width };
-    });
-    strip.width = Math.ceil((items.reduce((sum, item) => sum + item.width, 0) * S) / TEXELS) * TEXELS;
+    strip.width = Math.ceil((width * S) / TEXELS) * TEXELS;
     strip.height = Math.round(76 * S);
+    const ink = strip.getContext('2d')!;
     ink.setTransform(S, 0, 0, S, 0, 0);
-    ink.font = font;
-    ink.fillStyle = '#ff0000'; // coverage: the shader colours it
-    let x = 0;
-    for (const { rows, text, width } of items) {
-      rows.forEach((row, y) => {
-        for (let i = 0; i < row.length; i++) {
-          if (row[i] === '#') ink.fillRect(x + i * 4, 38 - rows.length * 2 + y * 4, 4, 4);
-        }
-      });
-      ink.fillText(text, x + rows[0].length * 4 + 20, 57);
-      x += width;
-    }
+    ink.fillStyle = '#ff0000';
+    draw(ink);
     const halo = haloOf(strip);
     return {
-      strip,
-      halo,
       width: strip.width,
       glow: (x: number) => ctx.drawImage(halo, x - pad, top - pad),
       ink: (x: number) => ctx.drawImage(strip, x, top),
     };
   }
+  /** A micrographic in front of a CMS text: dots 4 design units square, then a gap of 20 */
+  function markPiece(name: string) {
+    const rows = SPRITES[name];
+    return bandPiece(rows[0].length * 4 + 20, (ink) =>
+      rows.forEach((row, y) => {
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === '#') ink.fillRect(i * 4, 38 - rows.length * 2 + y * 4, 4, 4);
+        }
+      }),
+    );
+  }
+  const measure = document.createElement('canvas').getContext('2d')!;
+  /** A CMS text, as written (it keeps its case), then a gap of 30 */
+  function textPiece(text: string) {
+    measure.font = font;
+    return bandPiece(Math.ceil(measure.measureText(text).width) + 30, (ink) => {
+      ink.font = font;
+      ink.fillText(text, 0, 57);
+    });
+  }
+  const marks = TEXT_ICONS.map(markPiece);
 
   // The graphics between the CMS texts, a piece each: lit LED by LED (ledMask), centred on
   // the ticker's middle, a gap of dark columns either side. Loaded once; until they're in
@@ -385,18 +416,25 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
 
   let pieces: Piece[] = []; // a piece per CMS text
   function compose() {
-    pieces = texts.map((text, i) => textPiece([[TEXT_ICONS[i % TEXT_ICONS.length], text]]));
+    pieces = texts.map(textPiece);
     stale = false;
     lastPixel = -1;
   }
 
   const mod = (a: number, n: number) => ((a % n) + n) % n;
+  // The micrographics' order, random (shuffled); a new one each time the tape starts over.
+  // Still: one graphic, at random
+  let pickArt = shuffled(arts.length);
+  let pickMark = shuffled(marks.length);
+  const stillArt = arts[Math.floor(Math.random() * arts.length)];
   /** The tape's s-th piece (0 at its start; it runs on both ways). The CMS texts (Home page →
-   * Hero (3D) → Visor: text 1–3) in turn, and between them a graphic: the next of the five
-   * each time, so all of them come round. No texts: the graphics alone */
+   * Hero (3D) → Visor: text 1–3) in their order, each after a micrographic and followed by
+   * one of the five graphics, both in a random order. No texts: the graphics alone */
   function pieceAt(s: number): Piece {
-    if (!pieces.length) return arts[mod(s, arts.length)];
-    return s % 2 === 0 ? pieces[mod(s / 2, pieces.length)] : arts[mod((s - 1) / 2, arts.length)];
+    if (!pieces.length) return arts[pickArt(s)];
+    const k = Math.floor(s / 3);
+    const m = s - k * 3;
+    return m === 0 ? marks[pickMark(k)] : m === 1 ? pieces[mod(k, pieces.length)] : arts[pickArt(k)];
   }
   // The piece at the seam (its index) and where it starts on the tape (canvas pixels from
   // the tape's start): the tape is drawn from there round to the seam again
@@ -406,6 +444,8 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     scroll = 0;
     first = 0;
     firstAt = 0;
+    pickArt = shuffled(arts.length);
+    pickMark = shuffled(marks.length);
     lastPixel = -1;
   };
 
@@ -420,9 +460,9 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, adding up
     if (still) {
-      // the first graphic, centred on the side that faces the camera; twice, a canvas width
+      // one graphic, centred on the side that faces the camera; twice, a canvas width
       // apart: facing u 0, it straddles the canvas's two ends
-      const art = arts[0];
+      const art = stillArt;
       for (const shift of [0, canvas.width]) {
         const x = Math.round((left + shift + width / 2 - art.width / 2) / TEXELS) * TEXELS;
         ctx.globalAlpha = GLOW.alpha;
