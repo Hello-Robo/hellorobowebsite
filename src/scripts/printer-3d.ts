@@ -38,6 +38,8 @@ import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
 import { mountVisor } from './hero-visor';
 import { lightRobotStudio } from './robot-studio';
+import { WOOD_TEST, woodDarkParts } from './wood-test';
+import { GREY_TEST, greyDarkParts } from './grey-test';
 
 // Model coordinates in metres. The backpack faces -Z and the roller gap is at Y = 0.811.
 const PAPER_W = 0.081;
@@ -292,6 +294,8 @@ export function mountPrinter(o: PrinterOptions) {
           }
         }
       });
+      if (WOOD_TEST) woodDarkParts(model); // TEST: his dark parts as light wood (after the grain above)
+      if (GREY_TEST) greyDarkParts(model); // his dark parts as soft matte rubber (after the grain above)
       scene.add(model);
       // u 0 is the back of his visor: there the ticker faces the camera behind him
       updateVisor = mountVisor(model, reducedMotion, o.visorTexts ?? [], 0);

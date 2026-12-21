@@ -17,6 +17,8 @@
 import * as THREE from 'three';
 import { lightRobotStudio } from './robot-studio';
 import { mountVisor } from './hero-visor';
+import { WOOD_TEST, woodDarkParts } from './wood-test';
+import { GREY_TEST, greyDarkParts } from './grey-test';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -323,6 +325,8 @@ export function mountHeroScene(o: {
   let live = false;
   new GLTFLoader().loadAsync(o.modelUrl).then(
     ({ scene: model }) => {
+      if (WOOD_TEST) woodDarkParts(model); // TEST: his dark parts as light wood
+      if (GREY_TEST) greyDarkParts(model); // his dark parts as soft matte rubber
       rig.stage = new THREE.Group();
       rig.body = new THREE.Group();
       rig.body.add(model);
