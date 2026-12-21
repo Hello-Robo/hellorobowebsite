@@ -115,22 +115,27 @@ void main(){
   // TEST: edge blur — sharp in the middle, softer towards the edges: two rings of taps (sized
   // in screen pixels from the uv's own derivatives) plus a little mipmap softening
   float edge = smoothstep(0.3, 1.0, r2) * edgeBlur;
-  vec2 dx = dFdx(uv), dy = dFdy(uv); // outside the branch: derivatives need every pixel
+  // outside the branch: derivatives need every pixel. And the samples in it are taken with
+  // them (textureGrad), not with the mip level the GPU works out itself: it works that out
+  // per 2×2 pixels, and where those straddle the branch's edge (the circle r2 = 0.3) it came
+  // out wrong, a 1px ring of stray pixels round the screen
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
   vec3 c;
   if (edge > 0.001) {
     float rad = edge * 7.0;
     // two rings (full and half radius, the inner one turned half a step) keep a wide blur
-    // smooth instead of grainy
-    float bias = min(edge * 1.5, 4.0);
-    c = texture2D(map, uv, bias).rgb;
+    // smooth instead of grainy; the softening: a mipmap bias, as wider derivatives
+    float soft = exp2(min(edge * 1.5, 4.0));
+    vec2 gx = dx * soft, gy = dy * soft;
+    c = textureGrad(map, uv, gx, gy).rgb;
     for (int i = 0; i < 8; i++) {
       float a = float(i) * 0.785398;
-      c += texture2D(map, uv + (dx * cos(a) + dy * sin(a)) * rad, bias).rgb;
-      c += texture2D(map, uv + (dx * cos(a + 0.3927) + dy * sin(a + 0.3927)) * rad * 0.5, bias).rgb;
+      c += textureGrad(map, uv + (dx * cos(a) + dy * sin(a)) * rad, gx, gy).rgb;
+      c += textureGrad(map, uv + (dx * cos(a + 0.3927) + dy * sin(a + 0.3927)) * rad * 0.5, gx, gy).rgb;
     }
     c /= 17.0;
   } else {
-    c = texture2D(map, uv).rgb;
+    c = textureGrad(map, uv, dx, dy).rgb;
   }
   vec3 col = mix(vec3(1.0), c, opacity);
   // TEST: CRT shadow mask. A triangular (hexagonal) lattice of round dots in the sphere's
