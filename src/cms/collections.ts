@@ -214,7 +214,7 @@ export const CMS_COLLECTIONS: CmsCollection[] = [
             kind: 'text',
             key: 'visorText1',
             label: 'Visor: text 1',
-            hint: 'The ticker round the robot’s visor runs these three texts in turn, with the time, the visitor’s city and their weather after each one. Leave a text empty to skip it.',
+            hint: 'The ticker round the robot’s visor runs these three texts in turn, with a graphic between each one. Leave a text empty to skip it; with none, the graphics run alone.',
           },
           { kind: 'text', key: 'visorText2', label: 'Visor: text 2' },
           { kind: 'text', key: 'visorText3', label: 'Visor: text 3' },
