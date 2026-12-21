@@ -17,9 +17,8 @@
  * Idle (nothing playing) it's the TV's warm white.
  *
  * His visor is the hero's LED screen (hero-visor.ts): its ticker runs the episode on the TV,
- * title and speaker, between the micrographics, the visitor's city, weather and time, and
- * switches when the episode does (RadioTV writes its id to data-current; the titles are in
- * data-playlist).
+ * title and speaker, with the graphics between, and switches when the episode does
+ * (RadioTV writes its id to data-current; the titles are in data-playlist).
  *
  * Every device, phones too; if WebGL or the model fails, the photo
  * comes back. Placement comes from RadioTV (data-head-x / -y / -share on the host).
@@ -93,7 +92,7 @@ for (const host of document.querySelectorAll<HTMLElement>('[data-tv-robot]')) {
     try {
       playlist = JSON.parse(tv.dataset.playlist || '[]');
     } catch {
-      /* no titles: the visor runs its live info alone */
+      /* no titles: the visor runs its graphics alone */
     }
     const showEpisode = () => {
       const ep = playlist.find((p) => p.id === tv.dataset.current) ?? playlist[0];

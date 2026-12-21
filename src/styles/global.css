@@ -154,6 +154,9 @@ html {
      don't (Work, Team), so the full-width menu bar changed size between pages. Keep the
      scrollbar's space on every page. Phones use overlay scrollbars: no effect there. */
   scrollbar-gutter: stable;
+  /* Phones flash a grey / blue box over a link or button's whole area for a moment when
+     it's tapped. Off everywhere (it's inherited): each control shows its own pressed state. */
+  -webkit-tap-highlight-color: transparent;
 }
 @supports (overflow: clip) {
   html {

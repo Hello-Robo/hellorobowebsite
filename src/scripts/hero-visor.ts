@@ -1,37 +1,69 @@
 import { CanvasTexture, Color, Mesh, MeshStandardMaterial, NoColorSpace, type Object3D } from 'three';
 import { SPRITES } from './robot-sprites';
 
-interface Here {
-  city?: string;
-  temp?: number;
-  unit?: string;
-  weather?: string;
-}
-
-function weatherIcon(weather = '') {
-  if (/thunder/i.test(weather)) return 'bolt';
-  if (/snow/i.test(weather)) return 'snow';
-  if (/rain|drizzle|shower/i.test(weather)) return 'rain';
-  if (/fog/i.test(weather)) return 'fog';
-  if (/clear/i.test(weather)) return 'sun';
-  return 'cloud';
-}
-
 /** The sprite in front of each CMS text, by its place (1–3) */
 const TEXT_ICONS = ['arrows', 'barcode', 'hr'];
 
-/** The ticker: each CMS text (Home page → Hero (3D) → Visor: text 1–3), then the live info
- * after it — the visitor's city (a greeting until it's known), their weather and the time.
- * No texts: the live info alone */
-function messages(here: Here, now: Date, texts: string[]) {
-  const hour = now.getHours();
-  const time = now.toTimeString().slice(0, 5);
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const live = [['globe', here.city || greeting]];
-  if (here.temp != null) live.push([weatherIcon(here.weather), `${here.temp}°${here.unit} ${here.weather || ''}`.trim()]);
-  live.push(['target', time]);
-  if (!texts.length) return live;
-  return texts.flatMap((text, i) => [[TEXT_ICONS[i % TEXT_ICONS.length], text], ...live]);
+/** The graphics that run between the CMS texts (Figma: Hello Robo Website 2026 → "strip"):
+ * orange on black, exported at 1× into public/images/visor, with their sizes (px) so the
+ * tape is laid out before they load, and their boost (see ledMask): line art is boosted so
+ * its thin lines light; the pill, a solid shape, isn't, or its small arrow cut-outs fill in.
+ * Scale: design units to one of their pixels, the same for all so they keep their sizes to
+ * each other from Figma (0.45: the globe group, the tallest, ~46 LEDs high; the octagons
+ * and ステレオ a little over a capital letter). Gap: dark design units either side. With no
+ * CMS texts they run alone; with motion reduced, the first stands still on the visor */
+const ART = {
+  files: [
+    ['/images/visor/art-1.png', 407, 245, 2.6], // globe and bubbles
+    ['/images/visor/art-2.png', 418, 92, 2.6], // octagons
+    ['/images/visor/art-3.png', 208, 168, 1], // pill with arrows
+    ['/images/visor/art-4.png', 132, 134, 2.6], // star
+    ['/images/visor/art-5.png', 493, 95, 2.6], // warning, cloud, ステレオ
+  ] as const,
+  scale: 0.45,
+  gap: 40,
+};
+
+/** A graphic as LEDs, one canvas pixel each (cols × rows): how much of each LED's cell the
+ * orange covers, averaged over the cell, as an LED sign's artwork is made. Read as
+ * orange-ness (red less blue): the exports are orange on black, and white where the black
+ * shows through (the pill's arrows). Boost: line art's, so a line a third of a cell wide
+ * still lights its LEDs. Red with the coverage as alpha, like the ticker's text */
+function ledMask(img: HTMLImageElement, cols: number, rows: number, boost: number) {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const src = document.createElement('canvas');
+  src.width = w;
+  src.height = h;
+  const read = src.getContext('2d', { willReadFrequently: true })!;
+  read.drawImage(img, 0, 0);
+  const px = read.getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas');
+  out.width = cols;
+  out.height = rows;
+  const write = out.getContext('2d')!;
+  const cells = write.createImageData(cols, rows);
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.floor((r * h) / rows);
+    const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * h) / rows));
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.floor((c * w) / cols);
+      const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * w) / cols));
+      let sum = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4;
+          sum += (Math.max(0, px[i] - px[i + 2]) * px[i + 3]) / 65025;
+        }
+      }
+      const cover = sum / ((y1 - y0) * (x1 - x0));
+      const i = (r * cols + c) * 4;
+      cells.data[i] = 255;
+      cells.data[i + 3] = Math.round(Math.min(1, cover * boost) * 255);
+    }
+  }
+  write.putImageData(cells, 0, 0);
+  return out;
 }
 
 /** The visor is an LED screen: small hexagonal LEDs behind the glass, in straight rows and
@@ -57,7 +89,7 @@ const TEXELS = 2;
  * LED. Glow: the soft light hugging the graphics; kept low, or it fills the letters' gaps
  * and runs their details together. Haze: the wide, faint light they spread through the
  * glass. Off: unlit LEDs, a faint glimmer that shows the grid on the dark glass */
-const LIGHT = { led: 3.6, glow: 0.35, haze: 0.55, off: 0.045 };
+const LIGHT = { led: 3.6, glow: 0.35, haze: 0.55, off: 0.072 };
 const LED_COLOR = new Color(0xff6b03); // the site's orange (linear)
 const LED_OFF = new Color(0x8a7a70).multiplyScalar(LIGHT.off);
 const LED_GLSL = /* glsl */ `
@@ -214,51 +246,76 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     return f;
   }
 
-  const strip = document.createElement('canvas');
-  const ink = strip.getContext('2d')!;
-  // The light in the glass, baked once per message from the strip's shadow alone: a soft
-  // glow close round the graphics (green) and a wide haze that spreads over most of the
-  // glass (blue). Blurs: their softness (canvas shadowBlur); alpha: their strength; pad: room
-  // above and below the band for the haze (in design units: the glass is 256 high, the band
-  // 76 at 90)
+  // The side of the glass that faces the camera (face, in u; still: the first graphic, there).
+  // Moving, the ticker runs all the way round the head, starting just left of it; it comes
+  // round from and goes off into the far side (the seam), out of view, under a short fade
+  const width = Math.round(448 * S);
+  const left = face * canvas.width - width / 2;
+  const top = Math.round(90 * S);
+  const band = Math.round(76 * S);
+  const seamX = ((face + 0.5) % 1) * canvas.width; // on a column's edge: the columns are even
+  const seam = Math.round(96 * S);
+  // The ticker's speed, in LED columns a second: 38, as fast round the head as 30 of the
+  // earlier, larger LEDs; the steps are small enough now to read as a glide
+  const SPEED = 38;
+  const fade = ctx.createLinearGradient(seamX - seam, 0, seamX + seam, 0);
+  fade.addColorStop(0, 'transparent');
+  fade.addColorStop(0.5, 'black');
+  fade.addColorStop(1, 'transparent');
+
+  // The light in the glass, baked once per piece of the tape from its graphics' shadow alone:
+  // a soft glow close round them (green) and a wide haze that spreads over most of the glass
+  // (blue). Blurs: their softness (canvas shadowBlur); alpha: their strength; pad: room all
+  // round for the haze (in design units: the glass is 256 high, the band 76 at 90)
   const GLOW = { glow: 10, haze: 60, alpha: 1, pad: 88 };
   const pad = Math.round(GLOW.pad * S);
-  const glow = document.createElement('canvas');
-  const halo = glow.getContext('2d')!;
+  function haloOf(image: HTMLCanvasElement) {
+    const glow = document.createElement('canvas');
+    glow.width = image.width + pad * 2;
+    glow.height = image.height + pad * 2;
+    const halo = glow.getContext('2d')!;
+    // Only the shadow lands: the image itself is drawn far off to the left
+    const off = glow.width * 4;
+    halo.shadowOffsetX = off;
+    halo.globalCompositeOperation = 'lighter'; // each into its own channel
+    for (const [color, blur] of [['#00ff00', GLOW.glow], ['#0000ff', GLOW.haze]] as const) {
+      halo.shadowColor = color;
+      halo.shadowBlur = blur * S; // in canvas pixels: the shadow takes no transform
+      halo.drawImage(image, pad - off, pad);
+    }
+    return glow;
+  }
+
   // The site's Alliance No.2, in Medium: the Regular's strokes are too thin to light a full
   // LED. Loaded under a name of its own, so it can't stand in for weight 500 anywhere else on
   // the site; until it's in (or if it fails) the ticker runs in the fallbacks, then redraws
   const font = '52px "Alliance No.2 Visor", "Alliance No.2", "Helvetica Neue", Arial, sans-serif';
-  let here: Here = {};
-  let minute = -1;
-  let nextFetch = 0;
-  let scroll = 0;
+  let stale = true; // the text pieces need laying out (again)
+  let scroll = 0; // canvas pixels the tape has run since its start
   let lastPixel = -1;
   new FontFace('Alliance No.2 Visor', 'url(/fonts/AllianceNo2-Medium.woff2)')
     .load()
     .then((face) => {
       document.fonts.add(face);
-      minute = -1; // compose again, in it
+      stale = true; // lay the texts out again, in it
     })
     .catch(() => {});
 
-  function compose() {
-    const now = new Date();
-    const parts = messages(here, now, texts);
-    if (still) {
-      const place = here.city || now.toTimeString().slice(0, 5);
-      const temp = here.temp == null ? '' : ` ${here.temp}°${here.unit}`;
-      parts.splice(0, parts.length, [here.temp == null ? 'globe' : weatherIcon(here.weather), place + temp]);
-    }
+  // The tape is a run of pieces, each drawn at x (its left end, in canvas pixels) and a whole
+  // number of LED columns wide, so every piece falls on the grid the same way
+  type Piece = { width: number; glow: (x: number) => void; ink: (x: number) => void };
+
+  /** A piece of text: a CMS text and the sprite in front of it, laid out in design units */
+  function textPiece(parts: string[][]) {
+    const strip = document.createElement('canvas');
+    const ink = strip.getContext('2d')!;
     ink.font = font;
     const items = parts.map(([icon, label]) => {
       const rows = SPRITES[icon];
-      const text = label; // as written: the CMS texts, the city and the weather keep their case
+      const text = label; // as written: the CMS texts keep their case
       const width = rows[0].length * 4 + 20 + Math.ceil(ink.measureText(text).width) + 30;
       return { rows, text, width };
     });
-    // In canvas pixels, a whole number of LED columns long, so every copy of the tape round
-    // the head falls on the grid the same way; drawn in design units
     strip.width = Math.ceil((items.reduce((sum, item) => sum + item.width, 0) * S) / TEXELS) * TEXELS;
     strip.height = Math.round(76 * S);
     ink.setTransform(S, 0, 0, S, 0, 0);
@@ -274,104 +331,135 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
       ink.fillText(text, x + rows[0].length * 4 + 20, 57);
       x += width;
     }
-    // Only the shadow lands on the glow canvas: the strip itself is drawn far off to the
-    // left. Moving, the tape repeats, so the neighbouring copies' halos wrap in at the ends
-    glow.width = strip.width;
-    glow.height = strip.height + pad * 2;
-    const off = glow.width * 4;
-    halo.shadowOffsetX = off;
-    halo.globalCompositeOperation = 'lighter'; // each into its own channel
-    for (const [color, blur] of [['#00ff00', GLOW.glow], ['#0000ff', GLOW.haze]] as const) {
-      halo.shadowColor = color;
-      halo.shadowBlur = blur * S; // in canvas pixels: the shadow takes no transform
-      for (const k of still ? [0] : [-1, 0, 1]) halo.drawImage(strip, k * strip.width - off, pad);
-    }
+    const halo = haloOf(strip);
+    return {
+      strip,
+      halo,
+      width: strip.width,
+      glow: (x: number) => ctx.drawImage(halo, x - pad, top - pad),
+      ink: (x: number) => ctx.drawImage(strip, x, top),
+    };
+  }
+
+  // The graphics between the CMS texts, a piece each: lit LED by LED (ledMask), centred on
+  // the ticker's middle, a gap of dark columns either side. Loaded once; until they're in
+  // (or if one fails) its gap stays dark, the same width
+  const rowPx = canvas.height / LED.rows; // the LED rows' pitch on the canvas
+  const gap = Math.round((ART.gap * S) / TEXELS) * TEXELS;
+  const arts: Piece[] = ART.files.map(([src, w, h, boost]) => {
+    const cols = Math.max(1, Math.round((w * ART.scale * S) / TEXELS));
+    const rows = Math.max(1, Math.round((h * ART.scale * LED.rows) / 256));
+    const y = (LED.rows / 2 - Math.floor(rows / 2)) * rowPx; // on a row's edge
+    let mask: HTMLCanvasElement | null = null;
+    let halo: HTMLCanvasElement | null = null;
+    const img = new Image();
+    img.src = src;
+    img
+      .decode()
+      .then(() => {
+        mask = ledMask(img, cols, rows, boost);
+        const big = document.createElement('canvas'); // its LEDs at the canvas's size, for the glow
+        big.width = cols * TEXELS;
+        big.height = Math.ceil(rows * rowPx);
+        const b = big.getContext('2d')!;
+        b.imageSmoothingEnabled = false;
+        b.drawImage(mask, 0, 0, big.width, rows * rowPx);
+        halo = haloOf(big);
+        lastPixel = -1; // draw it in
+      })
+      .catch(() => {});
+    return {
+      width: cols * TEXELS + gap * 2,
+      glow: (x: number) => {
+        if (halo) ctx.drawImage(halo, x + gap - pad, y - pad);
+      },
+      ink: (x: number) => {
+        if (!mask) return;
+        // one canvas pixel to an LED, stretched to its cell: crisp, so each LED reads its own
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(mask, x + gap, y, cols * TEXELS, rows * rowPx);
+        ctx.imageSmoothingEnabled = true;
+      },
+    };
+  });
+
+  let pieces: Piece[] = []; // a piece per CMS text
+  function compose() {
+    pieces = texts.map((text, i) => textPiece([[TEXT_ICONS[i % TEXT_ICONS.length], text]]));
+    stale = false;
     lastPixel = -1;
   }
 
-  // The side of the glass that faces the camera (face, in u; still: one line, centred there).
-  // Moving, the ticker runs all the way round the head, starting just left of it; the tape's
-  // two ends meet on the far side (the seam), out of view, under a short fade
-  const width = Math.round(448 * S);
-  const left = face * canvas.width - width / 2;
-  const top = Math.round(90 * S);
-  const band = Math.round(76 * S);
-  const seamX = ((face + 0.5) % 1) * canvas.width; // on a column's edge: the columns are even
-  const seam = Math.round(96 * S);
-  // The ticker's speed, in LED columns a second: 38, as fast round the head as 30 of the
-  // earlier, larger LEDs; the steps are small enough now to read as a glide
-  const SPEED = 38;
-  const fade = ctx.createLinearGradient(seamX - seam, 0, seamX + seam, 0);
-  fade.addColorStop(0, 'transparent');
-  fade.addColorStop(0.5, 'black');
-  fade.addColorStop(1, 'transparent');
-  // Draws the tape's copies from the seam round to the seam: those left of the seam on the
-  // canvas wrap in from its right end (u 1 → 0), so the tape runs on unbroken across u 0 / 1
-  function wrapped(image: HTMLCanvasElement, first: number, y: number) {
-    for (const [from, to, shift] of [[seamX, canvas.width, 0], [0, seamX, -canvas.width]]) {
-      if (to <= from) continue;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(from, 0, to - from, canvas.height);
-      ctx.clip();
-      for (let x = first + shift; x < to; x += strip.width) ctx.drawImage(image, x, y);
-      ctx.restore();
-    }
+  const mod = (a: number, n: number) => ((a % n) + n) % n;
+  /** The tape's s-th piece (0 at its start; it runs on both ways). The CMS texts (Home page →
+   * Hero (3D) → Visor: text 1–3) in turn, and between them a graphic: the next of the five
+   * each time, so all of them come round. No texts: the graphics alone */
+  function pieceAt(s: number): Piece {
+    if (!pieces.length) return arts[mod(s, arts.length)];
+    return s % 2 === 0 ? pieces[mod(s / 2, pieces.length)] : arts[mod((s - 1) / 2, arts.length)];
   }
+  // The piece at the seam (its index) and where it starts on the tape (canvas pixels from
+  // the tape's start): the tape is drawn from there round to the seam again
+  let first = 0;
+  let firstAt = 0;
+  const restart = () => {
+    scroll = 0;
+    first = 0;
+    firstAt = 0;
+    lastPixel = -1;
+  };
 
   const update = (dt: number) => {
     uniforms.visorFlicker.value = flicker(dt);
-    const now = Date.now();
-    if (now >= nextFetch) {
-      nextFetch = now + 10 * 60_000;
-      fetch('/api/here', { signal: AbortSignal.timeout(6000) })
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (!data) return;
-          if (data.city !== here.city) scroll = 0;
-          here = data;
-          minute = -1;
-        })
-        .catch(() => {}); // The visitor's clock and date work offline.
-    }
-    if (minute !== Math.floor(now / 60_000)) {
-      minute = Math.floor(now / 60_000);
-      compose();
-    }
-    if (!still) scroll = (scroll + dt * SPEED * TEXELS) % strip.width;
+    if (stale) compose();
+    if (!still) scroll += dt * SPEED * TEXELS;
     const pixel = Math.floor(scroll / TEXELS) * TEXELS; // whole columns
     if (pixel === lastPixel) return;
     lastPixel = pixel;
     ctx.fillStyle = 'black';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, adding up
     if (still) {
-      const scale = Math.min(1, (width - 64 * S) / strip.width);
-      // twice, a canvas width apart: facing u 0, the line straddles the canvas's two ends
+      // the first graphic, centred on the side that faces the camera; twice, a canvas width
+      // apart: facing u 0, it straddles the canvas's two ends
+      const art = arts[0];
       for (const shift of [0, canvas.width]) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(left + shift, top - pad, width, band + pad * 2);
-        ctx.clip();
-        ctx.translate(left + shift + width / 2, canvas.height / 2);
-        ctx.scale(scale, scale);
+        const x = Math.round((left + shift + width / 2 - art.width / 2) / TEXELS) * TEXELS;
         ctx.globalAlpha = GLOW.alpha;
-        ctx.drawImage(glow, -strip.width / 2, -strip.height / 2 - pad);
+        art.glow(x);
         ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, not over them
-        ctx.drawImage(strip, -strip.width / 2, -strip.height / 2);
-        ctx.restore();
+        art.ink(x);
       }
+      ctx.globalCompositeOperation = 'source-over';
       texture.needsUpdate = true;
       return;
     }
-    // on a column's edge, so the tape's columns land on the LEDs' columns
-    let first = Math.round((left + 24 * S) / TEXELS) * TEXELS - pixel;
-    first -= Math.ceil((first - seamX) / strip.width) * strip.width; // the first copy starts at or left of the seam
-    ctx.globalAlpha = GLOW.alpha;
-    wrapped(glow, first, top - pad);
+    // The tape's start on the canvas: on a column's edge, so its columns land on the LEDs'
+    const start = Math.round((left + 24 * S) / TEXELS) * TEXELS - pixel;
+    while (start + firstAt > seamX) firstAt -= pieceAt(--first).width;
+    while (start + firstAt + pieceAt(first).width <= seamX) firstAt += pieceAt(first++).width;
+    // All the glow first, then the graphics onto it, both adding up: neighbouring pieces'
+    // halos overlap. From the seam round to the seam: the part left of the seam on the canvas
+    // wraps in from its right end (u 1 → 0), so the tape runs on unbroken across u 0 / 1
+    for (const layer of ['glow', 'ink'] as const) {
+      ctx.globalAlpha = layer === 'glow' ? GLOW.alpha : 1;
+      for (const [from, to, shift] of [[seamX, canvas.width, 0], [0, seamX, -canvas.width]]) {
+        if (to <= from) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(from, 0, to - from, canvas.height);
+        ctx.clip();
+        let s = first;
+        let x = start + firstAt + shift;
+        while (x - pad < to) {
+          const piece = pieceAt(s++);
+          if (x + piece.width + pad > from) piece[layer](x);
+          x += piece.width;
+        }
+        ctx.restore();
+      }
+    }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'lighter'; // the graphics onto the glow and haze, not over them
-    wrapped(strip, first, top);
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = fade;
     for (const shift of [0, canvas.width]) {
@@ -386,9 +474,8 @@ export function mountVisor(head: Object3D, still: boolean, visorTexts: string[] 
     /** new texts: the tape is set again and starts from its beginning */
     setTexts(next: string[]) {
       texts = clean(next);
-      scroll = 0;
-      lastPixel = -1;
-      minute = -1;
+      restart();
+      stale = true;
     },
   });
 }

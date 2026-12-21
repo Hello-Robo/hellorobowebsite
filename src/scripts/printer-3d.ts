@@ -15,16 +15,15 @@ import {
   RedFormat,
   RepeatWrapping,
   Vector2,
+  Vector3,
   MeshDepthMaterial,
   RGBADepthPacking,
-  DirectionalLight,
   FrontSide,
   Group,
   Mesh,
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
-  PMREMGenerator,
   Scene,
   ShadowMaterial,
   SRGBColorSpace,
@@ -32,13 +31,13 @@ import {
   PCFSoftShadowMap,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { drawReceipt, type ReceiptData } from './receipt';
 import { sfx } from './sound';
 import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
 import { mountVisor } from './hero-visor';
+import { lightRobotStudio } from './robot-studio';
 
 // Model coordinates in metres. The backpack faces -Z and the roller gap is at Y = 0.811.
 const PAPER_W = 0.081;
@@ -98,31 +97,23 @@ export function mountPrinter(o: PrinterOptions) {
   }
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
 
+  // Lit as the hero (src/scripts/robot-studio.ts): a top light and a soft one on our right,
+  // turned to this camera, which sees his back from behind his right shoulder (its starting
+  // angle, frameRobot below). The top light casts his shadow on the floor
   const scene = new Scene();
-  const pmrem = new PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
-  pmrem.dispose();
-  const key = new DirectionalLight(0xfff6ec, 3.2);
-  key.position.set(2.2, 3, -2.6);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = key.shadow.camera.bottom = -0.75;
-  key.shadow.camera.right = 0.75;
-  key.shadow.camera.top = 1.1;
-  key.shadow.camera.near = 0.5;
-  key.shadow.camera.far = 8;
-  key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.004;
-  key.shadow.radius = 3;
-  scene.add(key);
-  const rim = new DirectionalLight(0xdfe8ff, 1.3);
-  rim.position.set(-2.5, 1.5, 2);
-  scene.add(rim);
+  const { top } = lightRobotStudio(scene, renderer, new Vector3(Math.sin(0.55), 0, -Math.cos(0.55)));
+  top.castShadow = true;
+  top.shadow.mapSize.set(1024, 1024);
+  top.shadow.camera.left = top.shadow.camera.bottom = -0.9;
+  top.shadow.camera.right = top.shadow.camera.top = 0.9;
+  top.shadow.camera.near = 0.5;
+  top.shadow.camera.far = 8;
+  top.shadow.bias = -0.0004;
+  top.shadow.normalBias = 0.004;
+  top.shadow.radius = 3;
   const floor = new Mesh(new PlaneGeometry(3, 3), new ShadowMaterial({ opacity: 0.09 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;

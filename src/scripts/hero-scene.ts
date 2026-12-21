@@ -39,7 +39,7 @@ const DEFAULTS = {
   bgBendTop: 0.4, // the top bends like a curved screen (rows bow down towards the sides), 0..1
   bgFovDeg: 96, // background field of view (smaller = bigger graphics)
   bgOpacity: 0.9, // graphics over white, 0..1
-  // the visor ticker's texts (CMS); none set = the time, city and weather alone. No
+  // the visor ticker's texts (CMS), a graphic between each; none set = the graphics alone. No
   // defaults here, so a text cleared in the CMS stays gone
   visorText1: '',
   visorText2: '',
