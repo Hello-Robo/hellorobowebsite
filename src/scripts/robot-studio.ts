@@ -1,23 +1,87 @@
 import * as THREE from 'three';
+import { isDesktop } from './media-query';
 
-/** The hero's light (trying out): two sources instead of the earlier four.
- * Top: the main light, from overhead and a little in front, at 60% of the earlier key's
- * strength (1.35), so his cap and shoulders catch it and the faces below fall off to grey.
- * Side: a soft light from our right (his left), dim and broad — a big softbox in the
- * reflections and a gentle directional for the shading — so that side reads a little
- * lighter without a hard highlight. The studio's grey surround and a faint sky keep the
- * shadow side a readable grey, not black. The old setup (warm key high on our right, cool
- * rim behind on the left, side strips, a front fill card) is in git before this change */
-const LIGHT = { exposure: 0.92, environment: 0.5, top: 1.35 * 0.6, side: 0.6, sky: 0.1 };
+/** The robot's light: a photographer's studio.
+ * Key: the main light, a big softbox overhead, to our right and a little in front (his left,
+ * the companion's side, so his head's shadow falls away from the companion and across his
+ * shoulders). It alone casts shadows.
+ * Fill: a dim, broad light, low on our left: it opens up the undersides, the shadow side and
+ * the orange in it more than the tops, where the key's shadows lie. Half a sphere of light
+ * rather than a lamp, so it leaves no glint on the visor's texts.
+ * Rim: a cool light low behind him on our left, that draws the shadow side's edge
+ * (nearly straight behind, so its glint in the visor stays at the very end, off the texts).
+ * Environment: the surround (studioEnvironment), on his panels: almost nothing, or it fills
+ * the shadows in; glass: the same in his visor, where it's the reflections.
+ * Powers: shares of a lit white; at: to our right, up (the fill's: from him) and towards us (metres) */
+const LIGHT = {
+  exposure: 0.92,
+  environment: 0.06,
+  glass: 0.5,
+  key: { power: 1.65, color: 0xfff4e8, at: [1.2, 3.3, 1.2] },
+  fill: { power: 0.29, color: 0xf6f5fb, at: [-1.6, -0.4, 2.4] },
+  rim: { power: 0.55, color: 0xe6eeff, at: [-1.4, 0.85, -3] },
+} as const;
+
+/** The key's shadows. Size: the softbox's, as seen from him (its width over its distance): the
+ * wider, the faster a shadow softens away from what casts it. Reach: how far apart (metres)
+ * the caster and the shadow can be and still soften more. Taps: samples per pixel, for the
+ * caster's distance and for the shadow (fewer on phones). Depth: near and far, metres */
+const SHADOW = { size: 0.34, reach: 0.14, taps: [14, 28], phoneTaps: [10, 20], depth: [1.5, 6] };
+
+/** Soft shadows as a big light casts them (PCSS): sharp where things touch, softer the
+ * further the shadow falls from what casts it. three's own are equally sharp everywhere. In
+ * place of three's PCFShadowMap filter, the type lightRobotStudio sets. radius (the light's
+ * shadow.radius): the blur, as a share of the map, per unit of depth between the two */
+const taps = isDesktop() ? SHADOW.taps : SHADOW.phoneTaps;
+const SOFT_SHADOW = /* glsl */ `#if defined( SHADOWMAP_TYPE_PCF )
+      // each pixel turns the ring of samples its own way: fine grain instead of bands
+      float turn = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+      float reach = shadowRadius * ${(SHADOW.reach / (SHADOW.depth[1] - SHADOW.depth[0])).toFixed(5)};
+      // each sample compares with the surface's own plane there (its slope to the light, up to
+      // a steep one), a hair nearer the light: a tilted surface doesn't shade itself
+      float unit = ${SHADOW.size.toFixed(4)} / shadowRadius;
+      slope *= min( 1.0, 3.0 * unit / max( length( slope ), 1e-6 ) );
+      float blockers = 0.0, found = 0.0;
+      for ( int i = 0; i < ${taps[0]}; i ++ ) {
+        float r = sqrt( ( float( i ) + 0.5 ) / ${taps[0]}.0 ) * reach;
+        float a = float( i ) * 2.3999632 + turn;
+        vec2 offset = r * vec2( cos( a ), sin( a ) );
+        float d = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + offset ) );
+        float hit = step( d, shadowCoord.z + dot( slope, offset ) - r * unit * 0.15 );
+        blockers += d * hit;
+        found += hit;
+      }
+      if ( found > 0.5 ) {
+        float blur = clamp( shadowRadius * ( shadowCoord.z - blockers / found ), 1.5 / shadowMapSize.x, reach );
+        shadow = 0.0;
+        for ( int i = 0; i < ${taps[1]}; i ++ ) {
+          float r = sqrt( ( float( i ) + 0.5 ) / ${taps[1]}.0 ) * blur;
+          float a = float( i ) * 2.3999632 + turn;
+          vec2 offset = r * vec2( cos( a ), sin( a ) );
+          shadow += texture2DCompare( shadowMap, shadowCoord.xy + offset, shadowCoord.z + dot( slope, offset ) - r * unit * 0.15 );
+        }
+        shadow /= ${taps[1]}.0;
+      }
+    #elif defined( SHADOWMAP_TYPE_PCF_THREE )`;
+// The surface's slope in the shadow map: depth per step across it. Worked out before the
+// filter's branches, as derivatives need every pixel
+const SLOPE = /* glsl */ `vec3 ddx = dFdx( shadowCoord.xyz ), ddy = dFdy( shadowCoord.xyz );
+    float area = ddx.x * ddy.y - ddx.y * ddy.x;
+    vec2 slope = abs( area ) > 1e-14 ? vec2( ddy.y * ddx.z - ddx.y * ddy.z, ddx.x * ddy.z - ddy.x * ddx.z ) / area : vec2( 0.0 );
+    bool inFrustum`;
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
+  .replace('bool inFrustum', SLOPE)
+  .replace('#if defined( SHADOWMAP_TYPE_PCF )', SOFT_SHADOW);
 
 /** Lights a robot scene this way. `toCamera`: the direction from the robot towards the camera
- * (the hero faces his camera, +z; the contact robot is seen from behind), so the top light
- * leans a little towards the viewer and the soft light sits on the viewer's right whichever
- * way the robot is seen. Returns the lights (the contact robot's top light casts his shadow) */
+ * (the hero faces his camera, +z; the contact robot is seen from behind), so the key is on the
+ * viewer's right whichever way the robot is seen. `aim` and `half`: the middle and half the
+ * size (metres) of what the shadows cover. Meshes still have to be told to cast and receive
+ * (standInStudio). Returns the key */
 export function lightRobotStudio(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
-  toCamera = new THREE.Vector3(0, 0, 1),
+  { toCamera = new THREE.Vector3(0, 0, 1), aim = new THREE.Vector3(0, 0.8, 0), half = 0.65 } = {},
 ) {
   const back = toCamera.clone().setY(0).normalize();
   const right = new THREE.Vector3(0, 1, 0).cross(back); // the viewer's right
@@ -28,18 +92,46 @@ export function lightRobotStudio(
   scene.environment = pmrem.fromScene(studioEnvironment(at), 0.04).texture;
   scene.environmentIntensity = LIGHT.environment;
   pmrem.dispose();
-  // ×π: three r155+ uses physical light units
-  const top = new THREE.DirectionalLight(0xfff6ec, LIGHT.top * Math.PI);
-  top.position.copy(at(0, 3, 0.7));
-  const side = new THREE.DirectionalLight(0xf6f8ff, LIGHT.side * Math.PI);
-  side.position.copy(at(3, 0.5, 1.4));
-  scene.add(top, side, new THREE.HemisphereLight(0xf4f6ff, 0x5a544f, LIGHT.sky * Math.PI));
-  return { top, side };
+  const [key] = [LIGHT.key, LIGHT.rim].map((l) => {
+    const light = new THREE.DirectionalLight(l.color, l.power * Math.PI); // ×π: physical light units
+    light.position.copy(at(l.at[0], l.at[1] - 0.8, l.at[2])).add(aim); // the heights are for the hero, aimed at 0.8 m
+    light.target.position.copy(aim);
+    scene.add(light, light.target);
+    return light;
+  });
+  const fill = new THREE.HemisphereLight(LIGHT.fill.color, 0x000000, LIGHT.fill.power * Math.PI);
+  fill.position.copy(at(LIGHT.fill.at[0], LIGHT.fill.at[1], LIGHT.fill.at[2])); // the direction it comes from
+  scene.add(fill);
+
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  key.castShadow = true;
+  const [near, far] = SHADOW.depth;
+  Object.assign(key.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near, far });
+  key.shadow.mapSize.setScalar(isDesktop() ? 2048 : 1024);
+  key.shadow.radius = (SHADOW.size * (far - near)) / (2 * half);
+  key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.003;
+  return key;
 }
 
-/** The reflections on his lacquer, matching the two lights: a grey cyc, lighter overhead and
- * dark towards the floor, a big softbox overhead (the top light, at the same 60%) and a
- * broad, dim one on our right (the soft side light). Big and dim is what makes a light soft:
+/** Readies the robot for the studio: his meshes cast the key's shadows and take them, and his
+ * glass (his visor, the companion's) reflects the softboxes at its own strength. The scene's
+ * is lower: on his matte panels the same boxes would only fill the shadows in */
+export function standInStudio(robot: THREE.Object3D, scene: THREE.Scene) {
+  robot.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.castShadow = part.receiveShadow = true;
+    const m = part.material;
+    if (!(m instanceof THREE.MeshStandardMaterial) || !GLASS.includes(m.name)) return;
+    m.envMap = scene.environment;
+    m.envMapIntensity = LIGHT.glass;
+  });
+}
+const GLASS = ['Visor_Runtime', 'Companion_Lens'];
+
+/** The reflections in his glass: a dark grey cyc, a little lighter overhead than at the
+ * floor, a big softbox overhead and a broad, dim one on our right. Big and dim is what makes a light soft:
  * long, gentle highlights instead of a hot spot */
 function studioEnvironment(at: (r: number, y: number, b: number) => THREE.Vector3) {
   const env = new THREE.Scene();
@@ -51,7 +143,7 @@ function studioEnvironment(at: (r: number, y: number, b: number) => THREE.Vector
         vertexShader:
           'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader:
-          'varying vec3 vDir; void main(){ gl_FragColor = vec4(mix(vec3(0.14, 0.135, 0.13), vec3(0.5, 0.5, 0.51), smoothstep(-0.6, 0.8, vDir.y)), 1.0); }',
+          'varying vec3 vDir; void main(){ gl_FragColor = vec4(mix(vec3(0.07, 0.068, 0.066), vec3(0.2, 0.2, 0.206), smoothstep(-0.6, 0.8, vDir.y)), 1.0); }',
       }),
     ),
   );
@@ -65,6 +157,6 @@ function studioEnvironment(at: (r: number, y: number, b: number) => THREE.Vector
     env.add(m);
   };
   box(3.5, 3.5, 9 * 0.6, 0xfff6ec, at(0, 4.5, 1)); // top softbox, overhead and a little in front
-  box(3, 4.5, 3.5, 0xf6f8ff, at(4.2, 0.8, 1.8)); // soft side light, our right: big and dim
+  box(3, 4.5, 3.5, 0xf6f8ff, at(4.2, 0.8, 1.8)); // the one on our right: big and dim
   return env;
 }
