@@ -54,6 +54,25 @@ const HELD = 0.004;
 const ROWS = 150;
 const COLS = 3;
 const FEED_SECONDS = 3.2;
+/** fully printed, the receipt stays this long before it dissolves */
+const HOLD_SECONDS = 5;
+/** Then it dissolves into pixels, as the site's buttons do on hover (button-hover.ts): a
+ * blocky receipt for a moment, then blocks of two sizes flickering (scattered afresh every
+ * step) as more and more of them go, till none is left; its shadow goes with it. Each step:
+ * from when (ms), its block size (receipt px, 546 across) and the share of blocks gone */
+const DISSOLVE = [
+  { at: 0, block: 12, holes: 0.08 },
+  { at: 65, block: 12, holes: 0.2 },
+  { at: 130, block: 16, holes: 0.34 },
+  { at: 190, block: 30, holes: 0.46 },
+  { at: 250, block: 16, holes: 0.58 },
+  { at: 310, block: 30, holes: 0.68 },
+  { at: 370, block: 16, holes: 0.78 },
+  { at: 430, block: 30, holes: 0.86 },
+  { at: 490, block: 16, holes: 0.93 },
+  { at: 550, block: 30, holes: 0.97 },
+];
+const DISSOLVE_MS = 610;
 
 // A tiled, mipmapped grain stays attached to the surface during the camera move.
 function shellGrain() {
@@ -129,6 +148,12 @@ export function mountPrinter(o: PrinterOptions) {
   let ready = false;
   let zoom = 0;
   let target = 0;
+  /** How much receipt the camera keeps in frame (0–1): the feed, while there's paper. Once
+   * it has gone the camera keeps that framing, not snapping back in, while it pulls out
+   * (there it stops counting), or eases it back over 0.95 s if it stays close */
+  let framed = 0;
+  let unframe = 0;
+  let unframeFrom = 0;
   // The camera's window onto the robot's frame (size() measures it). Zoomed in, the window
   // slides up so he sits lower on screen, ZOOM_DROP design px (--px: 100 at 1728 wide)
   const ZOOM_DROP = 100;
@@ -137,11 +162,11 @@ export function mountPrinter(o: PrinterOptions) {
     const t = zoom * zoom * (3 - 2 * zoom);
     const angle = 0.55 - 0.53 * t;
     // Follow the trailing edge just enough to keep the entire receipt in frame.
-    const y = 0.50 + (0.31 - 0.105 * fed) * t;
+    const y = 0.50 + (0.31 - 0.105 * framed) * t;
     const z = -0.19 * t;
     // Interpolate distance geometrically for a steady apparent change in size.
     // Close enough to read the rollers, far enough to keep the whole backpack in view.
-    const closeDistance = Math.max(0.8, 0.64 / camera.aspect) + 0.2 * fed * fed;
+    const closeDistance = Math.max(0.8, 0.64 / camera.aspect) + 0.2 * framed * framed;
     const distance = 2.85 * Math.pow(closeDistance / 2.85, t);
     camera.position.set(Math.sin(angle) * distance, y + 0.12 - 0.09 * t, z - Math.cos(angle) * distance);
     camera.lookAt(0, y, z);
@@ -202,6 +227,45 @@ export function mountPrinter(o: PrinterOptions) {
   // outside it is cut away, on both sides and in its shadow
   const paperDepth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, alphaTest: 0.5 });
   for (const m of [paperFront, paperBack]) m.alphaTest = 0.5;
+  // The dissolve (see DISSOLVE): the paper's print, its torn outline and its shadow drawn in
+  // blocks, each block solid (any print in it prints black, as the hover's pixels build up),
+  // a share of them left out. uPix: on (0/1), block size (receipt px), share gone; off while
+  // it prints and holds
+  const pixel = { uPix: { value: new Vector3(0, 8, 0) }, uPixSeed: { value: 0 } };
+  for (const m of [paperFront, paperBack, paperDepth]) {
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, pixel);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `
+uniform vec3 uPix;
+uniform float uPixSeed;
+vec2 pixCells() { return vec2( 546.0, 1584.0 ) / uPix.y; }
+vec2 pixUv( vec2 uv ) { vec2 n = pixCells(); return ( floor( uv * n ) + 0.5 ) / n; }
+// a block's colour: the picture averaged over it (the mip one block wide), then solid
+vec4 pixTexel( sampler2D tex, vec2 uv ) {
+  if ( uPix.x < 0.5 ) return texture2D( tex, uv );
+  float lod = log2( float( textureSize( tex, 0 ).x ) / pixCells().x );
+  vec4 c = textureLod( tex, pixUv( uv ), max( 0.0, lod - 0.5 ) );
+  c.rgb = vec3( 1.0 - smoothstep( 0.06, 0.3, 1.0 - dot( c.rgb, vec3( 1.0 / 3.0 ) ) ) );
+  return c;
+}
+float pixAlpha( sampler2D tex, vec2 uv ) {
+  return uPix.x < 0.5 ? texture2D( tex, uv ).g : textureLod( tex, pixUv( uv ), 0.0 ).g;
+}
+bool pixGone( vec2 uv ) {
+  if ( uPix.x < 0.5 ) return false;
+  vec2 c = floor( uv * pixCells() );
+  return fract( sin( dot( c + uPixSeed, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) < uPix.z;
+}
+void main() {`)
+        .replace('#include <map_fragment>', '#ifdef USE_MAP\n\tdiffuseColor *= pixTexel( map, vMapUv );\n#endif')
+        .replace('#include <emissivemap_fragment>', '#ifdef USE_EMISSIVEMAP\n\ttotalEmissiveRadiance *= pixTexel( emissiveMap, vEmissiveMapUv ).rgb;\n#endif')
+        .replace(
+          '#include <alphamap_fragment>',
+          '#ifdef USE_ALPHAMAP\n\tdiffuseColor.a *= pixAlpha( alphaMap, vAlphaMapUv );\n\tif ( pixGone( vAlphaMapUv ) ) discard;\n#endif',
+        );
+    };
+  }
   const paper = new Group();
   paper.add(new Mesh(paperGeo, paperFront), new Mesh(paperGeo, paperBack));
   paper.children.forEach((m) => ((m as Mesh).customDepthMaterial = paperDepth));
@@ -230,6 +294,50 @@ export function mountPrinter(o: PrinterOptions) {
   };
   let fed = 0;
   let feedTarget = 0;
+  /** where a receipt is: printing, holding (fully out, for HOLD_SECONDS), dissolving; how
+   * long it's been in that (s); the dissolve step shown; and who's waiting for it to go */
+  let phase: 'idle' | 'feed' | 'hold' | 'dissolve' = 'idle';
+  let phaseTime = 0;
+  let dissolveStep = -1;
+  let finish: ((gone: boolean) => void) | null = null;
+  /** the receipt's done with: hidden, the pixels off; `gone`: it ran its course (not cut short) */
+  const endReceipt = (gone: boolean) => {
+    phase = 'idle';
+    pixel.uPix.value.x = 0;
+    feedTarget = fed = 0;
+    paper.visible = false;
+    moved = true; // its shadow goes with it
+    unframe = 0;
+    unframeFrom = framed;
+    finish?.(gone);
+    finish = null;
+  };
+  /** after the feed: the hold, then the dissolve step by step; at the end the receipt is gone */
+  const advanceReceipt = (dt: number) => {
+    if (phase === 'feed' && fed === 1) {
+      phase = 'hold';
+      phaseTime = 0;
+    } else if (phase === 'hold') {
+      phaseTime += dt;
+      if (phaseTime >= HOLD_SECONDS) {
+        phase = 'dissolve';
+        phaseTime = 0;
+        dissolveStep = -1;
+      }
+    } else if (phase === 'dissolve') {
+      const ms = phaseTime * 1000;
+      phaseTime += dt;
+      if (reducedMotion || ms >= DISSOLVE_MS) return endReceipt(true);
+      let step = 0;
+      while (step + 1 < DISSOLVE.length && DISSOLVE[step + 1].at <= ms) step++;
+      if (step !== dissolveStep) {
+        dissolveStep = step;
+        pixel.uPix.value.set(1, DISSOLVE[step].block, DISSOLVE[step].holes);
+        pixel.uPixSeed.value = Math.random() * 97;
+        moved = true; // the shadow dissolves too
+      }
+    }
+  };
   const frame = o.host.querySelector<HTMLElement>('.contact__robot-frame')!;
   const size = () => {
     const w = o.host.clientWidth || 1;
@@ -328,6 +436,16 @@ export function mountPrinter(o: PrinterOptions) {
       feedTo(fed);
       paper.visible = fed > 0;
     }
+    advanceReceipt(dt);
+    if (phase !== 'idle') framed = fed;
+    else if (framed > 0) {
+      moved = true;
+      if (reducedMotion || zoom === 0) framed = 0;
+      else if (target !== 0) {
+        unframe = Math.min(1, unframe + dt / 0.95);
+        framed = unframeFrom * (1 - unframe * unframe * (3 - 2 * unframe));
+      }
+    }
     frameRobot();
     updateVisor?.(dt);
     if (moved) {
@@ -349,7 +467,7 @@ export function mountPrinter(o: PrinterOptions) {
     if (!ready || !visible || document.hidden) return;
     draw(clock.getDelta());
     // the visor's ticker keeps it drawing; with reduced motion it stands still (see below)
-    if (fed !== feedTarget || zoom !== target || !reducedMotion) raf = requestAnimationFrame(loop);
+    if (fed !== feedTarget || zoom !== target || phase !== 'idle' || framed > 0 || !reducedMotion) raf = requestAnimationFrame(loop);
   };
   // Reduced motion: the ticker stands still, a single line with the time, redrawn each minute
   if (reducedMotion) {
@@ -407,9 +525,7 @@ export function mountPrinter(o: PrinterOptions) {
     if (reducedMotion) zoom = target;
     if (step !== 'done' && step !== 'sent') {
       revision++;
-      feedTarget = fed = 0;
-      paper.visible = false;
-      moved = true; // its shadow goes with it
+      endReceipt(false);
     }
     run();
   };
@@ -418,14 +534,21 @@ export function mountPrinter(o: PrinterOptions) {
   updateFocus();
 
   return {
-    async print(data: ReceiptData) {
+    /** Prints the receipt; it holds, then dissolves. Resolves true once it has gone, false
+     * if it was cut short (the block left its done / sent screen, or another one printed) */
+    async print(data: ReceiptData): Promise<boolean> {
       const current = ++revision;
+      finish?.(false);
+      finish = null;
       const receipt = await drawReceipt(data);
-      if (current !== revision) return;
+      if (current !== revision) return false;
       setReceipt(receipt);
+      pixel.uPix.value.x = 0;
+      phase = 'feed';
       feedTarget = 1;
       sfx('print', (1 - fed) * FEED_SECONDS);
       run();
+      return new Promise<boolean>((resolve) => (finish = resolve));
     },
   };
 }
