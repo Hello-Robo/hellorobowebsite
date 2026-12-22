@@ -3,8 +3,8 @@
  * Work page and Home — the project wheel on phones (≤ 1023px)
  * A lighter, flat version of the desktop drum (ProjectScroller, Figma "Portfolio page"
  * 10100:11973) with the same structure: full screen, the active project's photo behind
- * a 60% black layer and CRT lines, the globe mark, the project names as a wheel, and the
- * active project's services under a rule. No VIEW button: tapping the name in front opens
+ * a 40% black layer, the globe mark, the project names as a wheel, and the
+ * active project's services under a rule, all under the desktop wheel's CRT. No VIEW button: tapping the name in front opens
  * the project (NDA projects show their tag and don't open).
  *
  * The wheel is a native scroll-snap list (light on phones, momentum for free): one row
@@ -17,7 +17,9 @@
  * ones ticked "Featured" in the CMS Home page section, as on the desktop Home wheel.
  */
 import { getCollection } from 'astro:content';
+import CrtScreen from '../../components/ui/CrtScreen.astro';
 import Media from '../../components/ui/Media.astro';
+import { CRT_SCREEN } from '../../data/crt';
 import { mobileReel } from '../../data/project-reels';
 
 interface Props {
@@ -45,7 +47,6 @@ const start = projects.length * Math.floor(LOOPS / 2); // first project of the m
     ))}
   </div>
   <div class="work-wheel__shade" aria-hidden="true"></div>
-  <div class="work-wheel__lines" aria-hidden="true"></div>
   {projects.map((p, i) => (
     <img class:list={['work-wheel__mark', { 'is-current': i === 0 }]} data-index={i} src={markOf(p)} alt="" height="56" />
   ))}
@@ -74,6 +75,8 @@ const start = projects.length * Math.floor(LOOPS / 2); // first project of the m
       ))}
     </div>
   </div>
+
+  <CrtScreen overlay settings={CRT_SCREEN} />
 </section>
 )}
 
@@ -233,12 +236,6 @@ const start = projects.length * Math.floor(LOOPS / 2); // first project of the m
     position: absolute;
     inset: 0;
     background: rgb(0 0 0 / 0.4);
-  }
-  .work-wheel__lines {
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px);
-    pointer-events: none;
   }
   .work-wheel__mark {
     position: absolute;
