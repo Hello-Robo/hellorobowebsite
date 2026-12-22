@@ -36,6 +36,7 @@ import { preload, sfx } from './sound';
 import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
 import { mountVisor } from './hero-visor';
+import { mountCompanionEye } from './companion-eye';
 import { lightRobotStudio, standInStudio } from './robot-studio';
 import { WOOD_TEST, woodDarkParts } from './wood-test';
 import { GREY_TEST, greyDarkParts } from './grey-test';
@@ -398,6 +399,7 @@ void main() {`)
       scene.add(model);
       // u 0 is the back of his visor: there the ticker faces the camera behind him
       updateVisor = mountVisor(model, reducedMotion, o.visorTexts ?? [], 0);
+      updateEye = mountCompanionEye(model, reducedMotion);
       ready = true;
       o.host.appendChild(canvas);
       size();
@@ -414,6 +416,7 @@ void main() {`)
 
   const clock = new Clock();
   let updateVisor: ((dt: number) => void) | undefined;
+  let updateEye: ReturnType<typeof mountCompanionEye>; // the small robot's, on his backpack
   // The ambient occlusion and the shadows only change when the camera or the paper moves (or
   // the canvas resizes): while the visor's ticker alone runs, they're kept from the last time
   let moved = true;
@@ -439,6 +442,7 @@ void main() {`)
     }
     frameRobot();
     updateVisor?.(dt);
+    updateEye?.(dt);
     if (moved) {
       moved = false;
       renderer.shadowMap.needsUpdate = true;

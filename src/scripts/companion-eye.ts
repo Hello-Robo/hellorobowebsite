@@ -1,6 +1,6 @@
 import { Color, Mesh, MeshStandardMaterial, type Object3D } from 'three';
 
-/** The companion's eye: the small robot on his shoulder has an LED screen behind the
+/** The companion's eye: the small robot on the edge of his backpack has an LED screen behind the
  * whole of his square visor, lit from here as the robot's visor is (hero-visor.ts): a ring and a pupil in the
  * site's orange, on a coarse grid of LEDs. It glances about, rests, and blinks.
  *

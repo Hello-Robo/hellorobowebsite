@@ -3,8 +3,7 @@ import { isDesktop } from './media-query';
 
 /** The robot's light: a photographer's studio.
  * Key: the main light, a big softbox overhead, to our right and a little in front (his left,
- * the companion's side, so his head's shadow falls away from the companion and across his
- * shoulders). It alone casts shadows.
+ * so his head's shadow falls across his shoulders). It alone casts shadows.
  * Fill: a dim, broad light, low on our left: it opens up the undersides, the shadow side and
  * the orange in it more than the tops, where the key's shadows lie. Half a sphere of light
  * rather than a lamp, so it leaves no glint on the visor's texts.
@@ -22,55 +21,61 @@ const LIGHT = {
   rim: { power: 0.55, color: 0xe6eeff, at: [-1.4, 0.85, -3] },
 } as const;
 
-/** The key's shadows. Size: the softbox's, as seen from him (its width over its distance): the
+/** The shadows. Size: the softbox's, as seen from him (its width over its distance): the
  * wider, the faster a shadow softens away from what casts it. Reach: how far apart (metres)
- * the caster and the shadow can be and still soften more. Taps: samples per pixel, for the
- * caster's distance and for the shadow (fewer on phones). Depth: near and far, metres */
-const SHADOW = { size: 0.34, reach: 0.14, taps: [14, 28], phoneTaps: [10, 20], depth: [1.5, 6] };
+ * the caster and the shadow can be and still soften more. Taps: samples per pixel, to find
+ * the caster and then for the shadow's soft edge, at its widest (fewer on phones). Depth: near and far, metres */
+const SHADOW = { size: 0.34, reach: 0.14, taps: [48, 160], phoneTaps: [24, 96], depth: [1.5, 6] };
 
 /** Soft shadows as a big light casts them (PCSS): sharp where things touch, softer the
  * further the shadow falls from what casts it. three's own are equally sharp everywhere. In
  * place of three's PCFShadowMap filter, the type lightRobotStudio sets. radius (the light's
- * shadow.radius): the blur, as a share of the map, per unit of depth between the two */
+ * shadow.radius): the blur, as a share of the map, per unit of depth between the two.
+ *
+ * Every pixel takes nearly the same pattern of samples. Turning it at random per pixel, the
+ * usual way to get by with few, leaves the soft edges speckled; with no turn at all, wide
+ * edges show steps. Many samples and a slight turn keep them smooth, and only the edges pay
+ * for them all: what's fully lit or fully shaded stops after the search for the caster */
 const taps = isDesktop() ? SHADOW.taps : SHADOW.phoneTaps;
 const SOFT_SHADOW = /* glsl */ `#if defined( SHADOWMAP_TYPE_PCF )
-      // each pixel turns the ring of samples its own way: fine grain instead of bands
-      float turn = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
       float reach = shadowRadius * ${(SHADOW.reach / (SHADOW.depth[1] - SHADOW.depth[0])).toFixed(5)};
-      // each sample compares with the surface's own plane there (its slope to the light, up to
-      // a steep one), a hair nearer the light: a tilted surface doesn't shade itself
-      float unit = ${SHADOW.size.toFixed(4)} / shadowRadius;
-      slope *= min( 1.0, 3.0 * unit / max( length( slope ), 1e-6 ) );
-      float blockers = 0.0, found = 0.0;
+      // the further out a sample, the nearer the light something must be to count as in the way
+      // (a 45° cone): a tilted or curved surface doesn't shade itself
+      float lean = ${SHADOW.size.toFixed(4)} / shadowRadius;
+      // what's in the way, and how far off on average. The outer samples count for less, so
+      // the average, and with it the blur, changes smoothly from pixel to pixel
+      float blockers = 0.0, found = 0.0, all = 0.0;
       for ( int i = 0; i < ${taps[0]}; i ++ ) {
-        float r = sqrt( ( float( i ) + 0.5 ) / ${taps[0]}.0 ) * reach;
-        float a = float( i ) * 2.3999632 + turn;
+        float share = ( float( i ) + 0.5 ) / ${taps[0]}.0;
+        float r = sqrt( share ) * reach;
+        float a = float( i ) * 2.3999632;
         vec2 offset = r * vec2( cos( a ), sin( a ) );
         float d = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + offset ) );
-        float hit = step( d, shadowCoord.z + dot( slope, offset ) - r * unit * 0.15 );
+        float weight = 1.02 - share;
+        float hit = weight * step( d, shadowCoord.z - r * lean );
         blockers += d * hit;
         found += hit;
+        all += weight;
       }
-      if ( found > 0.5 ) {
-        float blur = clamp( shadowRadius * ( shadowCoord.z - blockers / found ), 1.5 / shadowMapSize.x, reach );
+      if ( found > all * 0.9999 ) {
+        shadow = 0.0;
+      } else if ( found > 0.0 ) {
+        float blur = clamp( shadowRadius * ( shadowCoord.z - blockers / found ), 2.0 / shadowMapSize.x, reach );
+        float turn = 0.15 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+        // the narrower the edge, the fewer it takes
+        float count = floor( mix( ${(taps[1] / 5).toFixed(1)}, ${taps[1]}.0, blur / reach ) );
         shadow = 0.0;
         for ( int i = 0; i < ${taps[1]}; i ++ ) {
-          float r = sqrt( ( float( i ) + 0.5 ) / ${taps[1]}.0 ) * blur;
+          if ( float( i ) >= count ) break;
+          float r = sqrt( ( float( i ) + 0.5 ) / count ) * blur;
           float a = float( i ) * 2.3999632 + turn;
           vec2 offset = r * vec2( cos( a ), sin( a ) );
-          shadow += texture2DCompare( shadowMap, shadowCoord.xy + offset, shadowCoord.z + dot( slope, offset ) - r * unit * 0.15 );
+          shadow += texture2DCompare( shadowMap, shadowCoord.xy + offset, shadowCoord.z - r * lean );
         }
-        shadow /= ${taps[1]}.0;
+        shadow /= count;
       }
     #elif defined( SHADOWMAP_TYPE_PCF_THREE )`;
-// The surface's slope in the shadow map: depth per step across it. Worked out before the
-// filter's branches, as derivatives need every pixel
-const SLOPE = /* glsl */ `vec3 ddx = dFdx( shadowCoord.xyz ), ddy = dFdy( shadowCoord.xyz );
-    float area = ddx.x * ddy.y - ddx.y * ddy.x;
-    vec2 slope = abs( area ) > 1e-14 ? vec2( ddy.y * ddx.z - ddx.y * ddy.z, ddx.x * ddy.z - ddy.x * ddx.z ) / area : vec2( 0.0 );
-    bool inFrustum`;
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
-  .replace('bool inFrustum', SLOPE)
   .replace('#if defined( SHADOWMAP_TYPE_PCF )', SOFT_SHADOW);
 
 /** Lights a robot scene this way. `toCamera`: the direction from the robot towards the camera
@@ -111,7 +116,7 @@ export function lightRobotStudio(
   key.shadow.mapSize.setScalar(isDesktop() ? 2048 : 1024);
   key.shadow.radius = (SHADOW.size * (far - near)) / (2 * half);
   key.shadow.bias = -0.0003;
-  key.shadow.normalBias = 0.003;
+  key.shadow.normalBias = isDesktop() ? 0.003 : 0.007; // more on phones: their map is coarser, and he would shade himself in blotches
   return key;
 }
 
@@ -123,6 +128,9 @@ export function standInStudio(robot: THREE.Object3D, scene: THREE.Scene) {
     if (!(part instanceof THREE.Mesh)) return;
     part.castShadow = part.receiveShadow = true;
     const m = part.material;
+    // both sides cast. three's default, the back ones only, puts a plate's shadow at its inner
+    // face: where that nearly touches the part behind it, the two flicker in and out of shadow
+    for (const each of [m].flat()) each.shadowSide = THREE.DoubleSide;
     if (!(m instanceof THREE.MeshStandardMaterial) || !GLASS.includes(m.name)) return;
     m.envMap = scene.environment;
     m.envMapIntensity = LIGHT.glass;
