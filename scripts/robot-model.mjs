@@ -22,17 +22,18 @@ import sharp from 'sharp';
 /** The head's pivot (metres): the bottom of the head, on the neck's axis */
 const PIVOT = [0, 0.92698, 0.09505];
 
-/** The companion on the backpack's back edge, on the robot's left (the viewer's left on
- * Contact), looking out behind the robot, metres and degrees. At: the point under his seat.
- * The top is flat up to z -0.155 and rounds off to the back at -0.187, so his legs hang over
- * it. Turn: from straight back towards the robot's left, where Contact's camera is. Scale: of
- * his own 0.94 m. Texture: px */
-const SEAT = { at: [0.045, 0.907, -0.167], turn: 12, scale: 0.0575, texture: 1024 };
+/** The companion on top of the backpack, near its back edge, on the robot's left (the viewer's
+ * left on Contact), looking out behind the robot, metres and degrees. At: the point under his
+ * seat. The top is flat from z -0.05 to -0.155: all of him is on it, feet included. Turn: from
+ * straight back towards the robot's left, where Contact's camera is. Scale: of his own 0.94 m.
+ * Texture: px */
+const SEAT = { at: [0.045, 0.908, -0.141], turn: 12, scale: 0.0575, texture: 1024 };
 
 /** How he sits, in his own metres and degrees. Legs: swung forward about the hips' axis (y, z)
- * and splayed a little; tail: lifted about its root, so it lies on the backpack behind him;
- * seat: the height of his underside, and how far ahead of his middle he's held */
-const POSE = { hip: [0.195, 0.005], legs: 48, splay: 7, root: [0.15, -0.13], tail: 14, seat: [0.1, 0] };
+ * until they lie flat, splayed a little, and raised to his underside's height (up); tail:
+ * lifted about its root, so it lies on the backpack behind him; seat: the height of his
+ * underside, and how far ahead of his middle he's held */
+const POSE = { hip: [0.195, 0.005], legs: 90, splay: 9, up: 0.022, root: [0.15, -0.13], tail: 31, seat: [0.1, 0] };
 
 const [input, companionInput, output] = process.argv.slice(2);
 if (!input || !companionInput || !output) throw new Error('usage: node scripts/robot-model.mjs <robot.glb> <companion.glb> <out.glb>');
@@ -174,11 +175,12 @@ function sit(P, N, I) {
   }
   const partOf = ({ lo, hi }) => {
     const [near, far] = lo[0] > 0 ? [lo[0], hi[0]] : [-hi[0], -lo[0]];
-    if (near > 0.055 && far < 0.204 && hi[1] < 0.262) return 'leg';
-    if (Math.max(-lo[0], hi[0]) < 0.07 && hi[2] < -0.1 && hi[1] < 0.262 && lo[1] < 0.2) return 'tail';
+    if (near > 0.05 && far < 0.21 && hi[1] < 0.262 && hi[2] > -0.12) return 'leg';
+    if (Math.max(-lo[0], hi[0]) < 0.075 && hi[2] < -0.1 && hi[1] < 0.262 && lo[1] < 0.2) return 'tail';
     return 'body';
   };
   const turned = { leg: 0, tail: 0, body: 0 };
+  const parts = [];
   /** turns the pair of coordinates (a, b) of vertex i, about a point */
   const turn = (i, a, b, degrees, [pa, pb]) => {
     const [cos, sin] = [Math.cos(degrees * RAD), Math.sin(degrees * RAD)];
@@ -192,13 +194,18 @@ function sit(P, N, I) {
     const b = box.get(top(i));
     const part = partOf(b);
     turned[part]++;
+    parts[i] = part;
     if (part === 'leg') {
       const side = Math.sign(b.lo[0]);
       turn(i, 1, 2, -POSE.legs, POSE.hip);
       turn(i, 2, 0, side * POSE.splay, [POSE.hip[1], side * 0.12]);
+      P[i * 3 + 1] += POSE.up;
     } else if (part === 'tail') turn(i, 1, 2, POSE.tail, POSE.root);
   }
-  console.log('his vertices:', turned);
+  const lowest = {};
+  parts.forEach((part, i) => (lowest[part] = Math.min(lowest[part] ?? Infinity, P[i * 3 + 1])));
+  console.log('his vertices:', turned, 'lowest:', lowest);
+  if (Math.min(...Object.values(lowest)) < POSE.seat[0] - 0.012) throw new Error('a part of him is still standing, or in the backpack');
 }
 
 /** His visor, in his own metres: one pane of glass over the whole recess of his face, domed so
