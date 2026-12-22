@@ -3,8 +3,7 @@ import { isDesktop } from './media-query';
 
 /** The robot's light: a photographer's studio.
  * Key: the main light, a big softbox overhead, to our right and a little in front (his left,
- * the companion's side, so his head's shadow falls away from the companion and across his
- * shoulders). It alone casts shadows.
+ * so his head's shadow falls across his shoulders). It alone casts shadows.
  * Fill: a dim, broad light, low on our left: it opens up the undersides, the shadow side and
  * the orange in it more than the tops, where the key's shadows lie. Half a sphere of light
  * rather than a lamp, so it leaves no glint on the visor's texts.
@@ -25,18 +24,18 @@ const LIGHT = {
 /** The shadows. Size: the softbox's, as seen from him (its width over its distance): the
  * wider, the faster a shadow softens away from what casts it. Reach: how far apart (metres)
  * the caster and the shadow can be and still soften more. Taps: samples per pixel, to find
- * the caster and then for the shadow's soft edge (fewer on phones). Depth: near and far, metres */
-const SHADOW = { size: 0.34, reach: 0.14, taps: [48, 96], phoneTaps: [24, 48], depth: [1.5, 6] };
+ * the caster and then for the shadow's soft edge, at its widest (fewer on phones). Depth: near and far, metres */
+const SHADOW = { size: 0.34, reach: 0.14, taps: [48, 160], phoneTaps: [24, 96], depth: [1.5, 6] };
 
 /** Soft shadows as a big light casts them (PCSS): sharp where things touch, softer the
  * further the shadow falls from what casts it. three's own are equally sharp everywhere. In
  * place of three's PCFShadowMap filter, the type lightRobotStudio sets. radius (the light's
  * shadow.radius): the blur, as a share of the map, per unit of depth between the two.
  *
- * Every pixel takes the same pattern of samples. Turning it at random per pixel, the usual
- * way to get by with few, leaves the soft edges speckled. Many samples keep them smooth
- * instead, and only the edges pay for them all: what's fully lit or fully shaded stops after
- * the search for the caster */
+ * Every pixel takes nearly the same pattern of samples. Turning it at random per pixel, the
+ * usual way to get by with few, leaves the soft edges speckled; with no turn at all, wide
+ * edges show steps. Many samples and a slight turn keep them smooth, and only the edges pay
+ * for them all: what's fully lit or fully shaded stops after the search for the caster */
 const taps = isDesktop() ? SHADOW.taps : SHADOW.phoneTaps;
 const SOFT_SHADOW = /* glsl */ `#if defined( SHADOWMAP_TYPE_PCF )
       float reach = shadowRadius * ${(SHADOW.reach / (SHADOW.depth[1] - SHADOW.depth[0])).toFixed(5)};
@@ -62,14 +61,18 @@ const SOFT_SHADOW = /* glsl */ `#if defined( SHADOWMAP_TYPE_PCF )
         shadow = 0.0;
       } else if ( found > 0.0 ) {
         float blur = clamp( shadowRadius * ( shadowCoord.z - blockers / found ), 2.0 / shadowMapSize.x, reach );
+        float turn = 0.15 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+        // the narrower the edge, the fewer it takes
+        float count = floor( mix( ${(taps[1] / 5).toFixed(1)}, ${taps[1]}.0, blur / reach ) );
         shadow = 0.0;
         for ( int i = 0; i < ${taps[1]}; i ++ ) {
-          float r = sqrt( ( float( i ) + 0.5 ) / ${taps[1]}.0 ) * blur;
-          float a = float( i ) * 2.3999632;
+          if ( float( i ) >= count ) break;
+          float r = sqrt( ( float( i ) + 0.5 ) / count ) * blur;
+          float a = float( i ) * 2.3999632 + turn;
           vec2 offset = r * vec2( cos( a ), sin( a ) );
           shadow += texture2DCompare( shadowMap, shadowCoord.xy + offset, shadowCoord.z - r * lean );
         }
-        shadow /= ${taps[1]}.0;
+        shadow /= count;
       }
     #elif defined( SHADOWMAP_TYPE_PCF_THREE )`;
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment

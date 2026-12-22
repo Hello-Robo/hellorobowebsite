@@ -1,6 +1,6 @@
 /**
- * Prepares the designer's GLBs for the site: gives the robot a head that turns and stands
- * the companion on his shoulder. Out: public/models/hello-robot-hero.glb.
+ * Prepares the designer's GLBs for the site: gives the robot a head that turns and seats
+ * the companion on the edge of his backpack. Out: public/models/hello-robot-hero.glb.
  *
  *   node scripts/robot-model.mjs <robot.glb> <companion.glb> <out.glb>
  *
@@ -10,8 +10,10 @@
  * of their own, HeadCaps, hung from `head` with the visor. Only the triangle lists are
  * split: vertices, UVs, materials and textures stay exactly as delivered.
  *
- * The companion (see STAND) keeps his pose exactly as delivered: he's only scaled and placed.
- * His small round lens gives way to a visor that fills the square recess of his face (GLASS). His textures are flat colours, so they're scaled down: he's a twentieth of the
+ * The companion comes standing, as one mesh. He's scaled, placed (see SEAT) and sat down (see
+ * POSE): his legs swing forward at the hips and his tail lifts, rigidly, so every part keeps
+ * its shape. His small round lens gives way to a visor that fills the square recess of his
+ * face (GLASS). His textures are flat colours, so they're scaled down: he's a twentieth of the
  * robot's size.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -20,13 +22,17 @@ import sharp from 'sharp';
 /** The head's pivot (metres): the bottom of the head, on the neck's axis */
 const PIVOT = [0, 0.92698, 0.09505];
 
-/** The companion on the robot's left shoulder (the viewer's right on the hero), metres and
- * degrees. At: the point between his feet, on top of the arm's joint, between the chest plate
- * and the shoulder's outer plate. The joint is level across, so he stands upright. Lean:
- * outwards, and pitch: forwards, a little, as the joint is round and he's just ahead of its
- * top. He keeps close to the chest plate so a phone's narrow hero has all of him. Scale: of his
- * own 0.94 m. Texture: px */
-const STAND = { at: [0.156, 0.8305, 0.051], lean: 0, pitch: 5, scale: 0.0575, texture: 1024 };
+/** The companion on the backpack's back edge, on the robot's left (the viewer's left on
+ * Contact), looking out behind the robot, metres and degrees. At: the point under his seat.
+ * The top is flat up to z -0.155 and rounds off to the back at -0.187, so his legs hang over
+ * it. Turn: from straight back towards the robot's left, where Contact's camera is. Scale: of
+ * his own 0.94 m. Texture: px */
+const SEAT = { at: [0.045, 0.907, -0.167], turn: 12, scale: 0.0575, texture: 1024 };
+
+/** How he sits, in his own metres and degrees. Legs: swung forward about the hips' axis (y, z)
+ * and splayed a little; tail: lifted about its root, so it lies on the backpack behind him;
+ * seat: the height of his underside, and how far ahead of his middle he's held */
+const POSE = { hip: [0.195, 0.005], legs: 48, splay: 7, root: [0.15, -0.13], tail: 14, seat: [0.1, 0] };
 
 const [input, companionInput, output] = process.argv.slice(2);
 if (!input || !companionInput || !output) throw new Error('usage: node scripts/robot-model.mjs <robot.glb> <companion.glb> <out.glb>');
@@ -142,8 +148,58 @@ scene.nodes = [...scene.nodes.filter((n) => n !== visor), gltf.nodes.length - 1]
 // ── The companion
 const mini = open(companionInput);
 const RAD = Math.PI / 180;
-/** The point between his feet, in his own metres */
-const FEET = [0, 0, 0.01];
+/** The point he sits on, in his own metres */
+const UNDER = [0, ...POSE.seat];
+
+/** Sits him down: turns the vertices (and normals) of his legs and tail in place. The parts
+ * are told apart by where the pieces of his UV layout are: no piece spans two parts */
+function sit(P, N, I) {
+  const group = Uint32Array.from({ length: P.length / 3 }, (_, i) => i);
+  const top = (i) => {
+    while (group[i] !== i) i = group[i] = group[group[i]];
+    return i;
+  };
+  for (let t = 0; t < I.length; t += 3) {
+    group[top(I[t + 1])] = top(I[t]);
+    group[top(I[t + 2])] = top(I[t]);
+  }
+  const box = new Map();
+  for (let i = 0; i < group.length; i++) {
+    const b = box.get(top(i)) ?? { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
+    for (let c = 0; c < 3; c++) {
+      b.lo[c] = Math.min(b.lo[c], P[i * 3 + c]);
+      b.hi[c] = Math.max(b.hi[c], P[i * 3 + c]);
+    }
+    box.set(top(i), b);
+  }
+  const partOf = ({ lo, hi }) => {
+    const [near, far] = lo[0] > 0 ? [lo[0], hi[0]] : [-hi[0], -lo[0]];
+    if (near > 0.055 && far < 0.204 && hi[1] < 0.262) return 'leg';
+    if (Math.max(-lo[0], hi[0]) < 0.07 && hi[2] < -0.1 && hi[1] < 0.262 && lo[1] < 0.2) return 'tail';
+    return 'body';
+  };
+  const turned = { leg: 0, tail: 0, body: 0 };
+  /** turns the pair of coordinates (a, b) of vertex i, about a point */
+  const turn = (i, a, b, degrees, [pa, pb]) => {
+    const [cos, sin] = [Math.cos(degrees * RAD), Math.sin(degrees * RAD)];
+    for (const [list, ca, cb] of [[P, pa, pb], [N, 0, 0]]) {
+      const [u, v] = [list[i * 3 + a] - ca, list[i * 3 + b] - cb];
+      list[i * 3 + a] = ca + u * cos - v * sin;
+      list[i * 3 + b] = cb + u * sin + v * cos;
+    }
+  };
+  for (let i = 0; i < group.length; i++) {
+    const b = box.get(top(i));
+    const part = partOf(b);
+    turned[part]++;
+    if (part === 'leg') {
+      const side = Math.sign(b.lo[0]);
+      turn(i, 1, 2, -POSE.legs, POSE.hip);
+      turn(i, 2, 0, side * POSE.splay, [POSE.hip[1], side * 0.12]);
+    } else if (part === 'tail') turn(i, 1, 2, POSE.tail, POSE.root);
+  }
+  console.log('his vertices:', turned);
+}
 
 /** His visor, in his own metres: one pane of glass over the whole recess of his face, domed so
  * it catches the lights as the robot's does. Middle and half: the recess's; edge: how far
@@ -230,7 +286,7 @@ for (const [name, as] of [['Chassis_PBR', 'Chassis_PBR'], ['Visor_Runtime', 'Com
     const image = mini.gltf.images[mini.gltf.textures[texture.index].source];
     const view = mini.gltf.bufferViews[image.bufferView];
     const at = view.byteOffset ?? 0;
-    const png = await sharp(mini.bin.subarray(at, at + view.byteLength)).resize(STAND.texture).png({ compressionLevel: 9 }).toBuffer();
+    const png = await sharp(mini.bin.subarray(at, at + view.byteLength)).resize(SEAT.texture).png({ compressionLevel: 9 }).toBuffer();
     gltf.bufferViews.push({ buffer: 0, byteOffset: append(png), byteLength: png.length });
     gltf.images.push({ name: image.name, mimeType: 'image/png', bufferView: gltf.bufferViews.length - 1 });
     gltf.textures.push({ source: gltf.images.length - 1 });
@@ -240,6 +296,7 @@ for (const [name, as] of [['Chassis_PBR', 'Chassis_PBR'], ['Visor_Runtime', 'Com
 }
 const mesh = mini.gltf.meshes[mini.gltf.nodes.find((n) => n.name === 'Companion').mesh].primitives[0];
 const [P, N, UV, I] = [mesh.attributes.POSITION, mesh.attributes.NORMAL, mesh.attributes.TEXCOORD_0, mesh.indices].map((a) => read(a, mini));
+sit(P, N, I);
 const parts = [
   { as: 'CompanionBody', name: 'Companion', P, N, UV, I },
   { as: 'CompanionLens', name: 'Visor', ...glassPane() },
@@ -253,17 +310,15 @@ const children = parts.map(({ as, name, P, N, UV, I }) => {
       material: material[name === 'Visor' ? 'Visor_Runtime' : 'Chassis_PBR'],
     }],
   });
-  gltf.nodes.push({ name: as, mesh: gltf.meshes.length - 1, translation: FEET.map((v) => -v) });
+  gltf.nodes.push({ name: as, mesh: gltf.meshes.length - 1, translation: UNDER.map((v) => -v) });
   return gltf.nodes.length - 1;
 });
-const lean = (-STAND.lean * RAD) / 2;
-const pitch = (STAND.pitch * RAD) / 2;
+const facing = 180 - SEAT.turn; // his own front is +z, as the robot's
 gltf.nodes.push({
   name: 'companion',
-  translation: STAND.at,
-  // the pitch first, then the lean
-  rotation: [Math.cos(lean) * Math.sin(pitch), Math.sin(lean) * Math.sin(pitch), Math.sin(lean) * Math.cos(pitch), Math.cos(lean) * Math.cos(pitch)],
-  scale: [STAND.scale, STAND.scale, STAND.scale],
+  translation: SEAT.at,
+  rotation: [0, Math.sin((facing * RAD) / 2), 0, Math.cos((facing * RAD) / 2)],
+  scale: [SEAT.scale, SEAT.scale, SEAT.scale],
   children,
 });
 scene.nodes.push(gltf.nodes.length - 1);
@@ -275,17 +330,19 @@ let reach = 0;
 for (const i of caps) reach = Math.max(reach, radius(position[i * 3], position[i * 3 + 2]));
 for (let i = 0; i < glass.length; i += 3) reach = Math.max(reach, radius(glass[i], glass[i + 2]));
 let near = Infinity;
+const [sin, cos] = [Math.sin(facing * RAD), Math.cos(facing * RAD)];
+/** a point of his, in the robot's metres */
+const placed = (P, i) => {
+  const [x, y, z] = [0, 1, 2].map((c) => (P[i + c] - UNDER[c]) * SEAT.scale);
+  return [SEAT.at[0] + x * cos + z * sin, SEAT.at[1] + y, SEAT.at[2] - x * sin + z * cos];
+};
 for (const { P } of parts) {
   for (let i = 0; i < P.length; i += 3) {
-    const [x, up, ahead] = [0, 1, 2].map((c) => (P[i + c] - FEET[c]) * STAND.scale);
-    const y = up * Math.cos(2 * pitch) - ahead * Math.sin(2 * pitch);
-    const z = up * Math.sin(2 * pitch) + ahead * Math.cos(2 * pitch);
-    const [sin, cos] = [Math.sin(2 * lean), Math.cos(2 * lean)];
-    if (STAND.at[1] + x * sin + y * cos > PIVOT[1] - 0.03) near = Math.min(near, radius(STAND.at[0] + x * cos - y * sin, STAND.at[2] + z));
+    const [x, y, z] = placed(P, i);
+    if (y > PIVOT[1] - 0.03) near = Math.min(near, radius(x, z));
   }
 }
-const clear = near === Infinity ? 'is all below it' : `starts at ${(near * 1000).toFixed(0)} mm`;
-console.log(`robot's head reaches ${(reach * 1000).toFixed(0)} mm, the companion ${clear}`);
+console.log(`robot's head reaches ${(reach * 1000).toFixed(0)} mm, the companion starts at ${(near * 1000).toFixed(0)} mm`);
 if (near < reach) throw new Error("the companion is in the way of the robot's head");
 
 const json = Buffer.from(JSON.stringify(gltf));

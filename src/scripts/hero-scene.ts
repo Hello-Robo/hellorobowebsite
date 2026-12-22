@@ -322,7 +322,7 @@ export function mountHeroScene(o: {
   // He keeps the materials and texture the model comes with. The head (config.head) is its
   // own object, unrotated, with its origin on the neck's axis, so it turns in place.
   let updateVisor: ReturnType<typeof mountVisor>;
-  let updateEye: ReturnType<typeof mountCompanionEye>; // the small robot's, on his shoulder
+  let updateEye: ReturnType<typeof mountCompanionEye>; // the small robot's, on his backpack
   const rig: { stage?: THREE.Group; body?: THREE.Group; head?: THREE.Object3D } = {};
   let live = false;
   new GLTFLoader().loadAsync(o.modelUrl).then(
