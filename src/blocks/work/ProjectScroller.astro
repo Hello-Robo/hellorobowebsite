@@ -32,6 +32,7 @@
 import { getCollection } from 'astro:content';
 import Media from '../../components/ui/Media.astro';
 import CrtScreen from '../../components/ui/CrtScreen.astro';
+import { CRT_SCREEN } from '../../data/crt';
 
 interface Props {
   as?: 'section' | 'div';
@@ -69,8 +70,6 @@ const faces = Array.from({ length: FACES }, (_, i) => {
 // the CMS, the globe when it has none; it changes with the active project
 const markOf = (p: (typeof projects)[number]) => p.data.micrographics.left ?? '/images/home/work-globe.svg';
 const wheelData = JSON.stringify({ step: STEP, fade: FADE, faces: FACES, items: projects.map((p) => ({ name: p.data.name, href: `/work/${p.id}`, nda: p.data.nda })) });
-// CRT shader settings that differ from CrtScreen's defaults (Figma 10100:11974)
-const crt = { flicker: 22, noise: 8, rollSpeed: 0.35 };
 ---
 {active && (
 <Tag class:list={['project-wheel', 'theme-dark', 'only-desktop', { 'project-wheel--framed': framed, 'project-wheel--infinite': infinite }]} aria-label="Selected work" style={`--count: ${projects.length}`} data-wheel={wheelData} data-infinite={infinite ? '' : undefined}>
@@ -119,7 +118,7 @@ const crt = { flicker: 22, noise: 8, rollSpeed: 0.35 };
           </ul>
         ))}
 
-        <CrtScreen overlay settings={crt} />
+        <CrtScreen overlay settings={CRT_SCREEN} />
       </div>
     </div>
   </div>

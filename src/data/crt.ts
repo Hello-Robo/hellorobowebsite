@@ -13,3 +13,9 @@ export const CRT_SUBTLE = {
   aberration: 3,
   rollSpeed: 0.35,
 };
+
+/**
+ * The CRT over the dark, full-screen blocks (Figma 10100:11974): the Work wheel, on desktop
+ * and on phones, and the Home Showcase. Only what differs from CrtScreen's defaults.
+ */
+export const CRT_SCREEN = { flicker: 22, noise: 8, rollSpeed: 0.35 };

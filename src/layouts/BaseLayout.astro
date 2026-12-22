@@ -47,8 +47,10 @@ const loaderGraphics = [
   '/images/contact/start-word.svg',
   '/images/radio/badge-episode.svg',
 ];
-// link previews need absolute URLs: always the live domain
-const SITE = 'https://hellorobo.co';
+// Link previews need absolute URLs, on the address this site is really served from: the image is
+// fetched from there. hellorobo.co is still the old site (no og-image.png there, so no preview);
+// switch to it once the domain points here
+const SITE = 'https://hellorobo-co.vercel.app';
 const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to your robot' : `${title} — Hello Robo`;
 ---
 <!doctype html>

@@ -25,6 +25,7 @@
 import { Image } from 'astro:assets';
 import Divider from '../../components/ui/Divider.astro';
 import CrtScreen from '../../components/ui/CrtScreen.astro';
+import { CRT_SCREEN } from '../../data/crt';
 import ReelVideo from '../../components/ui/ReelVideo.astro';
 import { reels } from '../../data/reels';
 import world from '../../assets/home/showcase-photo.png';
@@ -32,9 +33,6 @@ import operators from '../../assets/home/showcase-operators.jpg';
 import market from '../../assets/home/showcase-market.jpg';
 
 // Title is "Make the <word> say yes", broken as in Figma: before "say yes" on desktop, after "Make the" on mobile
-// The same CRT shader as the home Work wheel (ProjectScroller, Figma 10100:11974), laid
-// over the whole frame, text included
-const crt = { flicker: 22, noise: 8, rollSpeed: 0.35 };
 
 const slides = [
   {
@@ -127,7 +125,8 @@ const slides = [
         </div>
       </div>
 
-      <CrtScreen overlay settings={crt} />
+      {/* the same CRT as the Work wheel, over the whole frame, text included */}
+      <CrtScreen overlay settings={CRT_SCREEN} />
     </div>
   </div>
 </section>
