@@ -2,7 +2,8 @@
  * The inquiry receipt the contact printer prints (Figma 10099:11935, 546×1584), drawn on a
  * canvas from the visitor's answers. Dynamic (marked red in Figma; printed black like
  * the rest, as on thermal paper): the receipt number, the name, the company, the services,
- * the "Thanks, <name>" line; the date and time are the moment it prints.
+ * the "Thanks, <name>" line; the date and time are the moment it prints. A quick word's
+ * receipt prints the message itself where the services go.
  *
  * Fonts as in Figma: Alliance No.2 Medium (the small caps lines), and three receipt fonts —
  * Receiptional Receipt (the number), Merchant Copy (name, company, "what happens next",
@@ -40,7 +41,10 @@ const SERVICE_NAMES: Record<string, string> = {
 
 export interface ReceiptData {
   number: number;
+  /** a quick word, not a project brief */
   message?: boolean;
+  /** the quick word itself, as the visitor typed it: printed under YOUR MESSAGE */
+  note?: string;
   name: string;
   company?: string;
   services: string[];
@@ -179,16 +183,88 @@ export async function drawReceipt(data: ReceiptData): Promise<HTMLCanvasElement>
 
   text(data.message ? 'Quick word' : name, { x: C, top: 510, size: 100, font: 'merchant', color: RED, align: 'center', track: 5, maxW: 514 });
   if (data.company?.trim()) text(data.company.trim(), { x: C, top: 584, size: 50, font: 'merchant', color: RED, align: 'center', track: 2.5, maxW: 514 });
+  /** The quick word, as typed, centred between the dashed lines at `top` and `bottom` in
+   * Merchant Copy (the font of the other typed-in lines), wrapped to the paper's width with
+   * its own line breaks kept. A long one prints smaller, down to `min`; what still doesn't
+   * fit ends in "..." */
+  const note = (s: string, top: number, bottom: number) => {
+    const maxW = 514;
+    const max = 30; // as "what happens next"
+    const min = 22;
+    const words = s
+      .replace(/\r/g, '')
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).filter(Boolean))
+      .filter((line) => line.length);
+    const set = (size: number) => {
+      ctx.font = font('merchant', size);
+      spacing(1.5 * (size / max));
+    };
+    const fits = (line: string) => ctx.measureText(line).width <= maxW;
+    /** the lines at the current font: each paragraph wrapped, a word too long for a line broken */
+    const wrap = () => {
+      const lines: string[] = [];
+      for (const para of words) {
+        let line = '';
+        for (let word of para) {
+          while (!fits(word)) {
+            let n = word.length - 1;
+            while (n > 1 && !fits(word.slice(0, n))) n--;
+            if (line) lines.push(line);
+            line = '';
+            lines.push(word.slice(0, n));
+            word = word.slice(n);
+          }
+          const longer = line ? `${line} ${word}` : word;
+          if (fits(longer)) line = longer;
+          else {
+            lines.push(line);
+            line = word;
+          }
+        }
+        if (line) lines.push(line);
+      }
+      return lines;
+    };
+    // Merchant Copy's lines sit 21 apart at 30px (see "what happens next")
+    const pitch = (size: number) => (loaded.merchant ? 21 * (size / max) : size * 1.25);
+    const room = (size: number) => Math.max(1, Math.floor((bottom - top - 34) / pitch(size)) + 1);
+    let size = max;
+    set(size);
+    let lines = wrap();
+    while (size > min && lines.length > room(size)) {
+      size -= 1;
+      set(size);
+      lines = wrap();
+    }
+    if (lines.length > room(size)) {
+      lines = lines.slice(0, room(size));
+      let last = lines[lines.length - 1];
+      while (last && !fits(`${last}...`)) last = last.slice(0, -1);
+      lines[lines.length - 1] = `${last.replace(/[\s.,;:!?…]+$/, '')}...`;
+    }
+    ctx.fillStyle = RED;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const middle = (top + bottom) / 2;
+    lines.forEach((line, i) => ctx.fillText(line, C, middle + (i - (lines.length - 1) / 2) * pitch(size)));
+    ctx.textBaseline = 'top';
+  };
+
   dashed(638);
-  small(data.message ? 'HELLO ROBO' : 'SELECTED SERVICES', C, 658, 'center');
+  const typed = data.message ? (data.note ?? '').trim() : '';
+  small(typed ? 'YOUR MESSAGE' : data.message ? 'HELLO ROBO' : 'SELECTED SERVICES', C, 658, 'center');
   dashed(692);
-  let services = data.services.length ? data.services.map((s) => SERVICE_NAMES[s] ?? s.toUpperCase()) : ['TO BE DISCUSSED'];
-  if (data.message) services = ['MESSAGE RECEIVED'];
-  services.slice(0, 3).forEach((s, i) => {
-    const top = 717 + i * 49;
-    small(data.services.length ? '1X' : '—', 15, top, 'left', RED);
-    text(s, { x: 62, top, size: 13, font: 'alliance', color: RED, track: 1.04, maxW: 466 });
-  });
+  if (typed) note(typed, 692, 858);
+  else {
+    let services = data.services.length ? data.services.map((s) => SERVICE_NAMES[s] ?? s.toUpperCase()) : ['TO BE DISCUSSED'];
+    if (data.message) services = ['MESSAGE RECEIVED'];
+    services.slice(0, 3).forEach((s, i) => {
+      const top = 717 + i * 49;
+      small(data.services.length ? '1X' : '—', 15, top, 'left', RED);
+      text(s, { x: 62, top, size: 13, font: 'alliance', color: RED, track: 1.04, maxW: 466 });
+    });
+  }
   dashed(858);
   small('WHAT HAPPENS NEXT', C, 883, 'center');
   // two lines at one size (the longer one sets it); Merchant Copy's lines are 21 apart

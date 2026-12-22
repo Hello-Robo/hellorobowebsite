@@ -510,6 +510,8 @@ const services = [
     };
 
     let homeTimer = 0;
+    /** a sent receipt is on the 3D robot: the printer, not the timer, says when to go back */
+    let waitForPrinter = false;
 
     // Phones and tablets: no focusing a field for the visitor. Its keyboard opening made the
     // page scroll to the field while the screens were still changing over (a jump to
@@ -532,9 +534,11 @@ const services = [
         write.a(fill(logs[id]?.a));
         write.b(fill(logs[id]?.b));
         if (seen) playText(target, prev, dir);
-        // after "Beep boop" / "thanks for saying hi", the block goes back to its first screen
+        // after "Beep boop" / "thanks for saying hi", the block goes back to its first screen:
+        // after 6 s, or with the 3D robot once its receipt has printed, held and dissolved
         clearTimeout(homeTimer);
-        if (id === 'done' || id === 'sent') homeTimer = window.setTimeout(() => go('start'), 6000);
+        if (id !== 'done' && id !== 'sent') waitForPrinter = false;
+        else if (!waitForPrinter) homeTimer = window.setTimeout(() => go('start'), 6000);
       }
       if (focus) target.querySelector<HTMLElement>('.contact__input')?.focus({ preventScroll: true });
     }
@@ -739,23 +743,42 @@ const services = [
         const receipt = {
           number: Number(reply?.number) || 0,
           message: type === 'message',
+          note: type === 'message' ? String(body.message ?? '') : '',
           name: String(body.name ?? ''),
           company: String(body.company ?? ''),
           services: Array.isArray(body.services) ? body.services : [],
         };
-        go(type === 'message' ? 'sent' : 'done');
-        const printer = printers.get(root);
-        if (printer) printer.print(receipt).catch(() => {});
-        else pendingReceipts.set(root, receipt);
-        sfx('success');
         // the done screen's log has used the answers; the forms are cleared
         // once the block has gone back to its first screen
-        setTimeout(() => {
+        const clearForms = () =>
           root.querySelectorAll<HTMLFormElement>('form').forEach((f) => {
             f.reset();
             f.classList.remove('is-filled');
           });
-        }, 7000);
+        const printer = printers.get(root);
+        waitForPrinter = !!printer;
+        go(type === 'message' ? 'sent' : 'done');
+        if (printer) {
+          // once the receipt has gone (printed, held 5 s, dissolved), back to the first screen,
+          // and the camera back out to the robot; if it can't print, the usual 6 s. Left
+          // before it went (the visitor moved on): the forms are cleared there and then
+          printer.print(receipt).then(
+            (gone) => {
+              if (!gone || !['done', 'sent'].includes(root.dataset.step ?? '')) return clearForms();
+              go('start');
+              setTimeout(clearForms, 1000);
+            },
+            () => {
+              waitForPrinter = false;
+              homeTimer = window.setTimeout(() => go('start'), 6000);
+              setTimeout(clearForms, 7000);
+            },
+          );
+        } else {
+          pendingReceipts.set(root, receipt);
+          setTimeout(clearForms, 7000);
+        }
+        sfx('success');
       } catch (err) {
         setError(form, `Couldn’t send: ${(err as Error).message}. Please try again or email info@hellorobo.co`);
       } finally {
