@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { lightRobotStudio } from './robot-studio';
 import { mountVisor } from './hero-visor';
+import { mountCompanionEye } from './companion-eye';
 import { WOOD_TEST, woodDarkParts } from './wood-test';
 import { GREY_TEST, greyDarkParts } from './grey-test';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -321,6 +322,7 @@ export function mountHeroScene(o: {
   // He keeps the materials and texture the model comes with. The head (config.head) is its
   // own object, unrotated, with its origin on the neck's axis, so it turns in place.
   let updateVisor: ReturnType<typeof mountVisor>;
+  let updateEye: ReturnType<typeof mountCompanionEye>; // the small robot's, on his shoulder
   const rig: { stage?: THREE.Group; body?: THREE.Group; head?: THREE.Object3D } = {};
   let live = false;
   new GLTFLoader().loadAsync(o.modelUrl).then(
@@ -338,6 +340,7 @@ export function mountHeroScene(o: {
       head.rotation.order = 'YXZ';
       rig.head = head;
       updateVisor = mountVisor(head, reduceMotion, [config.visorText1, config.visorText2, config.visorText3]);
+      updateEye = mountCompanionEye(model, reduceMotion);
     },
     () => fail(),
   );
@@ -406,6 +409,7 @@ export function mountHeroScene(o: {
     bgUniforms.tanH.value = Math.tan(D2R(c.bgFovDeg / 2));
 
     updateVisor?.(dt);
+    updateEye?.(dt);
     if (rig.stage) drawRobot();
     renderer.clear();
     if (bgUniforms.map.value) renderer.render(bgScene, bgCamera);
