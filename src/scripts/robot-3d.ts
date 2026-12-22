@@ -23,6 +23,7 @@ import {
   Vector3,
   ShaderMaterial,
   Group,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   type Object3D,
   PerspectiveCamera,
@@ -35,13 +36,20 @@ import { reducedMotion, isDesktop } from './media-query';
 import { mountVisor } from './hero-visor';
 import { ROBOT_MODEL } from './robot-model';
 
-// Native dimensions of the designer's GLB, in metres. Frame the shoulders
-// within the existing TV artwork and aim at the centre of the visor.
+// Native dimensions of the designer's GLB, in metres. The framing's width: the shoulder span
+// of the model the TV artwork was laid out for (v17.1's shoulders are 0.413; his head and
+// backpack are the same size, so they keep their places). Aims at the centre of the visor.
 const SHOULDER_WIDTH = 0.4888;
 // Frame slightly below the centre of the backpack, in native model metres.
 const BACKPACK_CROP_Y = 0.77;
 const BACKPACK_BACK_Z = -0.185;
 const HEAD_Z = 0.09505;
+
+/** His shell's finish in this scene. The model comes fully matte (no reflections), but here
+ * the only light is the screen in front of him, and its reflection along his edges is what
+ * draws his outline against the dark: so he keeps a satin lacquer. Roughness: a factor on the
+ * model's own map (~0.87; 0.36 of it is ~0.31) */
+const SHELL = { specular: 1, roughness: 0.36 };
 
 export type HeadPose = { pitch: number; yaw: number; roll: number };
 
@@ -363,6 +371,12 @@ export function mountRobot(o: RobotOptions) {
         head.add(beam.anchor);
         scene.add(beam.quad);
       }
+      root.traverse((part) => {
+        if (!(part instanceof ThreeMesh) || !(part.material instanceof MeshPhysicalMaterial)) return;
+        if (part.material.name !== 'Chassis_PBR') return;
+        part.material.specularIntensity = SHELL.specular;
+        part.material.roughness = SHELL.roughness;
+      });
       scene.add(root);
 
       o.host.append(canvas);

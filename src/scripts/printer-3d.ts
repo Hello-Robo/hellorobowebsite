@@ -1,5 +1,5 @@
 /** Contact robot. The camera travels from a rear three-quarter view to the
- * backpack rollers, where a submitted project brief prints its receipt. His visor runs the
+ * backpack slot, where a submitted project brief prints its receipt. His visor runs the
  * hero's LED ticker (src/scripts/hero-visor.ts), turned to face the camera behind him. */
 import {
   ACESFilmicToneMapping,
@@ -41,11 +41,11 @@ import { lightRobotStudio } from './robot-studio';
 import { WOOD_TEST, woodDarkParts } from './wood-test';
 import { GREY_TEST, greyDarkParts } from './grey-test';
 
-// Model coordinates in metres. The backpack faces -Z and the roller gap is at Y = 0.811.
+// Model coordinates in metres. The backpack faces -Z and its paper slot is at Y = 0.814.
 const PAPER_W = 0.081;
 const PAPER_X_LEFT = PAPER_W / 2;
 const PAPER_L = (PAPER_W * 1584) / 546;
-const EXIT = { y: 0.811, z: -0.189 };
+const EXIT = { y: 0.814, z: -0.189 };
 const ANGLE_START = Math.PI / 2;
 const ANGLE_END = 0.08;
 const BEND = 0.018;
@@ -165,7 +165,7 @@ export function mountPrinter(o: PrinterOptions) {
     const y = 0.50 + (0.31 - 0.105 * framed) * t;
     const z = -0.19 * t;
     // Interpolate distance geometrically for a steady apparent change in size.
-    // Close enough to read the rollers, far enough to keep the whole backpack in view.
+    // Close enough to read the slot, far enough to keep the whole backpack in view.
     const closeDistance = Math.max(0.8, 0.64 / camera.aspect) + 0.2 * framed * framed;
     const distance = 2.85 * Math.pow(closeDistance / 2.85, t);
     camera.position.set(Math.sin(angle) * distance, y + 0.12 - 0.09 * t, z - Math.cos(angle) * distance);
@@ -277,7 +277,7 @@ void main() {`)
   scene.add(paper);
   /** lays the paper out with `fed` (0–1) of the receipt out of the slot */
   const feedTo = (fed: number) => {
-    // fully printed, the top stops HELD short of the slot: the receipt stays in the rollers
+    // fully printed, the top stops HELD short of the slot: the receipt stays in it
     const head = fed * (PAPER_L + INSIDE - HELD);
     for (let r = 0; r <= ROWS; r++) {
       const p = at(Math.max(0, head - (r / ROWS) * PAPER_L));

@@ -13,12 +13,13 @@
  * rows laid out as flex rows (fewer numerals per row), the robot under them.
  *
  * The still is rendered from the home hero model in the home hero's light (robot-studio.ts:
- * a top light and a soft one on the viewer's right, ambient occlusion), with the contact
+ * a top light and a soft one on the viewer's right, ambient occlusion; grey-test.ts's rubber), with the contact
  * robot's floor shadow from the top light: turned away from us, 45° to the right, his head
  * turned on to his right, its LED visor still: the warning, cloud and ステレオ graphic (art-5)
  * on the side we see. (Turned 135°, head 45° more and 10° up; the camera 1.1 m up and 1.5 m
  * back, looking at 0.5 m, 42° field of view; cropped to him: the shadow stays within his
- * outline, his feet at the bottom.)
+ * outline, his feet at the bottom. Without the companion on his far shoulder: only a corner
+ * of him would show over the backpack.)
  */
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
@@ -81,7 +82,7 @@ const rows: Row[] = [
     </div>
 
     <div class="not-found__robot">
-      <Image src={robot} alt="" widths={[350, 514, 770, 1024]} sizes="(max-width: 1023px) 182px, 16vw" loading="eager" fetchpriority="high" />
+      <Image src={robot} alt="" widths={[350, 514, 770, 1024]} sizes="(max-width: 1023px) 170px, 15vw" loading="eager" fetchpriority="high" />
     </div>
   </section>
 </BaseLayout>
@@ -130,8 +131,8 @@ const rows: Row[] = [
     /* anchored to the feet (Figma: 1110 of 1154, + the 200 under), so a picture of another
        height stands on the same line */
     bottom: calc(244 * var(--px));
-    /* 552 tall, as the robot in Figma: the width follows the picture (1024×2100) */
-    width: calc(269 * var(--px));
+    /* 552 tall, as the robot in Figma: the width follows the picture (1024×2252) */
+    width: calc(251 * var(--px));
   }
   .not-found__robot img {
     width: 100%;
@@ -195,7 +196,7 @@ const rows: Row[] = [
     .not-found__robot {
       position: static;
       transform: none;
-      width: 182px; /* 374 tall */
+      width: 170px; /* 374 tall */
       margin: 48px auto 0;
     }
   }
