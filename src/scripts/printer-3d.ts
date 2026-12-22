@@ -28,7 +28,6 @@ import {
   ShadowMaterial,
   SRGBColorSpace,
   WebGLRenderer,
-  PCFSoftShadowMap,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -37,7 +36,7 @@ import { preload, sfx } from './sound';
 import { reducedMotion } from './media-query';
 import { ROBOT_MODEL } from './robot-model';
 import { mountVisor } from './hero-visor';
-import { lightRobotStudio } from './robot-studio';
+import { lightRobotStudio, standInStudio } from './robot-studio';
 import { WOOD_TEST, woodDarkParts } from './wood-test';
 import { GREY_TEST, greyDarkParts } from './grey-test';
 
@@ -118,24 +117,17 @@ export function mountPrinter(o: PrinterOptions) {
   }
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFSoftShadowMap;
 
-  // Lit as the hero (src/scripts/robot-studio.ts): a top light and a soft one on our right,
-  // turned to this camera, which sees his back from behind his right shoulder (its starting
-  // angle, frameRobot below). The top light casts his shadow on the floor
+  // Lit as the hero (src/scripts/robot-studio.ts), turned to this camera, which sees his back
+  // from behind his right shoulder (its starting angle, frameRobot below). The key casts his
+  // shadow on the floor
   const scene = new Scene();
-  const { top } = lightRobotStudio(scene, renderer, new Vector3(Math.sin(0.55), 0, -Math.cos(0.55)));
-  top.castShadow = true;
-  top.shadow.mapSize.set(1024, 1024);
-  top.shadow.camera.left = top.shadow.camera.bottom = -0.9;
-  top.shadow.camera.right = top.shadow.camera.top = 0.9;
-  top.shadow.camera.near = 0.5;
-  top.shadow.camera.far = 8;
-  top.shadow.bias = -0.0004;
-  top.shadow.normalBias = 0.004;
-  top.shadow.radius = 3;
-  const floor = new Mesh(new PlaneGeometry(3, 3), new ShadowMaterial({ opacity: 0.09 }));
+  lightRobotStudio(scene, renderer, {
+    toCamera: new Vector3(Math.sin(0.55), 0, -Math.cos(0.55)),
+    aim: new Vector3(0, 0.5, 0),
+    half: 0.9,
+  });
+  const floor = new Mesh(new PlaneGeometry(3, 3), new ShadowMaterial({ opacity: 0.16 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
@@ -372,10 +364,9 @@ void main() {`)
     ROBOT_MODEL,
     ({ scene: model }) => {
       const grain = shellGrain();
+      standInStudio(model, scene);
       model.traverse((part) => {
         if (part instanceof Mesh) {
-          part.castShadow = true;
-          part.receiveShadow = true;
           const material = part.material;
           if (material instanceof MeshStandardMaterial && material.name === 'Chassis_PBR') {
             material.bumpMap = grain;

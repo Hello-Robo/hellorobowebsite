@@ -15,7 +15,7 @@
  * drawing. With reduced motion the head doesn't look around on its own and doesn't breathe.
  */
 import * as THREE from 'three';
-import { lightRobotStudio } from './robot-studio';
+import { lightRobotStudio, standInStudio } from './robot-studio';
 import { mountVisor } from './hero-visor';
 import { mountCompanionEye } from './companion-eye';
 import { WOOD_TEST, woodDarkParts } from './wood-test';
@@ -329,6 +329,7 @@ export function mountHeroScene(o: {
     ({ scene: model }) => {
       if (WOOD_TEST) woodDarkParts(model); // TEST: his dark parts as light wood
       if (GREY_TEST) greyDarkParts(model); // his dark parts as soft matte rubber
+      standInStudio(model, scene);
       rig.stage = new THREE.Group();
       rig.body = new THREE.Group();
       rig.body.add(model);
