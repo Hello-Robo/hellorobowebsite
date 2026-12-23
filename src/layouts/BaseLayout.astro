@@ -119,6 +119,8 @@ const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to y
       }
     </script>
     <Analytics />
+    {/* Google Search Console: proves the site is ours. Keep it, or the site loses its access there. */}
+    {Astro.url.pathname === '/' && <meta name="google-site-verification" content="ZhOkdEmlT3OLMnPcOi97-WggEVLdnGvnSgMCK1LdWfo" />}
   </head>
   <body>
     <div class="pt" aria-hidden="true">
