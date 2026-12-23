@@ -30,22 +30,22 @@
       "kanji": "探索者",
       "name": "Explorer",
       "text": "We embrace the mindset of constant discovery and growth. We believe there’s always a way to become better, both as individuals and as a team.",
-      "image": "../../assets/careers-page/values-robot.png",
-      "imageAlt": "Hello Robo robot in front of floating receipts"
+      "image": "../../assets/careers-page/values-explorer-lookup.jpg",
+      "imageAlt": "A robot looking up, with a small companion on its backpack, in front of a sphere of orange Hello Robo graphics"
     },
     {
       "kanji": "集合知",
       "name": "Collective Intelligence",
       "text": "We never work in silos. We tap into the collective genius of peers, clients, and users. Collaboration isn’t optional—it’s how we thrive.",
-      "image": "../../assets/careers-page/values-robot.png",
-      "imageAlt": "Hello Robo robot in front of floating receipts"
+      "image": "../../assets/careers-page/values-collective-sphere.jpg",
+      "imageAlt": "A robot hand raised in front of a sphere of orange Hello Robo stamps"
     },
     {
       "kanji": "配慮",
       "name": "Care",
       "text": "We care and respect each other, our clients and our work. If we do that, we will have highest quality of work, best work environment and team of like minded people who support each other.",
-      "image": "../../assets/careers-page/values-robot.png",
-      "imageAlt": "Hello Robo robot in front of floating receipts"
+      "image": "../../assets/careers-page/values-care-companion.jpg",
+      "imageAlt": "A robot with a small companion on its shoulder, in front of a sphere of orange Hello Robo graphics"
     }
   ]
 }
