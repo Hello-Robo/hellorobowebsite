@@ -7,6 +7,22 @@ export default defineConfig({
   // /api/contact render on demand, as Vercel functions (each sets `prerender = false`).
   output: 'static',
   adapter: vercel(),
+  // The old (Webflow) site's addresses, so links and search results out there keep working.
+  // The rest of /projects and /thoughts goes to /work and /robo-radio: src/pages/projects, thoughts.
+  redirects: {
+    '/projects/cosmic-robotics': '/work/cosmic-robotics',
+    '/projects/surfair-flight-ops': '/work/surf-air-flight-ops',
+    '/projects/transitive-robotics': '/work/transitive-robotics',
+    '/projects/turing-robotic-industries': '/work/turing-robotic-industries',
+    '/projects/weekly-robotics': '/work/weekly-robotics',
+    '/thoughts/robo-radio-10-jason-kline': '/robo-radio/10-jason-kline',
+    '/thoughts/robo-radio-11-andrea-piccinno': '/robo-radio/11-andrea-piccinno',
+    '/thoughts/robo-radio-12-brian-ringley': '/robo-radio/12-brian-ringley',
+    '/thoughts/robo-radio-13-jason-j-snell': '/robo-radio/13-jason-j-snell',
+    '/thoughts/robo-radio-14-alejandro-otalora': '/robo-radio/14-alejandro-otalora',
+    '/approach': '/services',
+    '/careers/ai-project-coordinator': '/careers',
+  },
   devToolbar: { enabled: false },
   security: {
     // Hosts the server trusts in the Host header. The CMS checks that form posts come

@@ -8,6 +8,7 @@ import GetInTouch from '../components/global/GetInTouch.astro';
 import NavPill from '../components/global/NavPill.astro';
 import PreFooterCTA from '../components/global/PreFooterCTA.astro';
 import Footer from '../components/global/Footer.astro';
+import { SITE, pageUrl } from '../data/address';
 
 interface Props {
   title: string;
@@ -47,10 +48,9 @@ const loaderGraphics = [
   '/images/contact/start-word.svg',
   '/images/radio/badge-episode.svg',
 ];
-// Link previews need absolute URLs, on the address this site is really served from: the image is
-// fetched from there. hellorobo.co is still the old site (no og-image.png there, so no preview);
-// switch to it once the domain points here
-const SITE = 'https://hellorobo-co.vercel.app';
+// the 404 page stands in for any address, so it has no canonical one of its own
+const url = pageUrl(Astro.url.pathname);
+const canonical = /\/404(\.html)?$/.test(url) ? undefined : url;
 const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to your robot' : `${title} — Hello Robo`;
 ---
 <!doctype html>
@@ -60,6 +60,7 @@ const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to y
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
+    {canonical && <link rel="canonical" href={canonical} />}
     <!-- Icons and the link preview: the orange robot mark on black (public/) -->
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -68,7 +69,7 @@ const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to y
     <meta property="og:site_name" content="Hello Robo" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={new URL(Astro.url.pathname, SITE)} />
+    <meta property="og:url" content={url} />
     <meta property="og:image" content={new URL('/og-image.png', SITE)} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
