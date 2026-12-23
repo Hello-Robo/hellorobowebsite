@@ -1,0 +1,38 @@
+---
+/**
+ * Google Tag Manager (the container the old site used): Google Analytics and Google Ads
+ * conversions, managed at tagmanager.google.com.
+ *
+ * - Only on hellorobo.co, so localhost, previews and the vercel.app address don't count.
+ * - The site has no cookie notice, so for visitors in Europe (EEA, UK, Switzerland) Google's
+ *   consent mode is set to denied: its tags set no cookies there. A cookie notice would turn
+ *   it on with gtag('consent', 'update', …). It only governs Google's own tags: don't add
+ *   others to the container without a notice.
+ * - A page prepared in the background (BaseLayout's hover rules) counts once it's opened.
+ */
+const GTM = 'GTM-M29N9DW5';
+const EUROPE = [
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL',
+  'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH',
+];
+---
+<script is:inline define:vars={{ GTM, EUROPE }}>
+  if (/(^|\.)hellorobo\.co$/.test(location.hostname)) {
+    window.dataLayer = window.dataLayer || [];
+    function gtag() {
+      dataLayer.push(arguments);
+    }
+    const all = (value) => ({ ad_storage: value, ad_user_data: value, ad_personalization: value, analytics_storage: value });
+    gtag('consent', 'default', { ...all('denied'), region: EUROPE });
+    gtag('consent', 'default', all('granted'));
+    const load = () => {
+      dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = `https://www.googletagmanager.com/gtm.js?id=${GTM}`;
+      document.head.append(script);
+    };
+    if (document.prerendering) document.addEventListener('prerenderingchange', load, { once: true });
+    else load();
+  }
+</script>
