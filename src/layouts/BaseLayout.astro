@@ -4,6 +4,7 @@
  * Get in touch (top right) · page content · pre-footer CTA · footer · nav pill.
  */
 import '../styles/global.css';
+import Analytics from '../components/global/Analytics.astro';
 import GetInTouch from '../components/global/GetInTouch.astro';
 import NavPill from '../components/global/NavPill.astro';
 import PreFooterCTA from '../components/global/PreFooterCTA.astro';
@@ -117,6 +118,7 @@ const pageTitle = title === 'Home' ? 'Hello Robo — Make the world say yes to y
         document.head.append(rules);
       }
     </script>
+    <Analytics />
   </head>
   <body>
     <div class="pt" aria-hidden="true">
