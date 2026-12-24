@@ -7,8 +7,7 @@
  * edge and scrolls sideways: trackpad / shift + wheel, arrow keys when focused, and
  * click-and-drag with a mouse. Cards snap to the page margin. Every card is the same size
  * (the narrow one, 537 × 610 in Figma), whatever size the CMS gives it; no View links.
- * A card opens its link (CMS `href`; "#" = no link yet) and shows the pointing hand; the
- * rest of the row shows the grab hand only when there is more to drag to.
+ * The cards aren't links; the row shows the grab hand only when there is more to drag to.
  */
 import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
@@ -21,19 +20,14 @@ const news = (await getCollection('news')).sort((a, b) => a.data.order - b.data.
   </header>
 
   <ul class="home-news__row" tabindex="0" aria-label="Latest news — scroll sideways" data-drag-scroll>
-    {news.map((item) => {
-      const Tag = item.data.href && item.data.href !== '#' ? 'a' : 'div';
-      return (
-        <li class="home-news__card">
-          <Tag class="home-news__link" href={Tag === 'a' ? item.data.href : undefined}>
-            <div class="home-news__media">
-              <Image src={item.data.image} alt="" widths={[537, 1074]} sizes="537px" loading="lazy" />
-            </div>
-            <p class="home-news__text t-body t-body2-mobile">{item.data.text}</p>
-          </Tag>
-        </li>
-      );
-    })}
+    {news.map((item) => (
+      <li class="home-news__card">
+        <div class="home-news__media">
+          <Image src={item.data.image} alt="" widths={[537, 1074]} sizes="537px" loading="lazy" />
+        </div>
+        <p class="home-news__text t-body t-body2-mobile">{item.data.text}</p>
+      </li>
+    ))}
   </ul>
 </section>
 
@@ -45,20 +39,16 @@ const news = (await getCollection('news')).sort((a, b) => a.data.order - b.data.
     new ResizeObserver(fit).observe(row);
     let startX = 0;
     let startScroll = 0;
-    let dragged = false;
     row.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || e.button !== 0 || !row.classList.contains('is-draggable')) return;
       startX = e.clientX;
       startScroll = row.scrollLeft;
-      dragged = false;
       row.classList.add('is-dragging');
       row.setPointerCapture(e.pointerId);
     });
     row.addEventListener('pointermove', (e) => {
       if (!row.hasPointerCapture(e.pointerId)) return;
-      const dx = e.clientX - startX;
-      if (Math.abs(dx) > 4) dragged = true;
-      row.scrollLeft = startScroll - dx;
+      row.scrollLeft = startScroll - (e.clientX - startX);
     });
     const end = (e: PointerEvent) => {
       if (row.hasPointerCapture(e.pointerId)) row.releasePointerCapture(e.pointerId);
@@ -66,14 +56,6 @@ const news = (await getCollection('news')).sort((a, b) => a.data.order - b.data.
     };
     row.addEventListener('pointerup', end);
     row.addEventListener('pointercancel', end);
-    // A drag shouldn't open the card it ended on
-    row.addEventListener('click', (e) => {
-      if (dragged) {
-        e.preventDefault();
-        e.stopPropagation();
-        dragged = false;
-      }
-    }, true);
     row.addEventListener('dragstart', (e) => e.preventDefault());
   }
 </script>
@@ -122,17 +104,6 @@ const news = (await getCollection('news')).sort((a, b) => a.data.order - b.data.
     width: calc(537 * var(--px));
     scroll-snap-align: start;
   }
-  .home-news__link {
-    display: grid;
-    justify-items: start;
-    width: 100%;
-  }
-  a.home-news__link {
-    cursor: pointer;
-  }
-  .home-news__row.is-dragging a.home-news__link {
-    cursor: grabbing;
-  }
   .home-news__media {
     width: 100%;
     aspect-ratio: 537 / 610;
@@ -163,18 +134,7 @@ const news = (await getCollection('news')).sort((a, b) => a.data.order - b.data.
     .home-news__card {
       width: 212px;
     }
-    .home-news__link {
-    display: grid;
-    justify-items: start;
-    width: 100%;
-  }
-  a.home-news__link {
-    cursor: pointer;
-  }
-  .home-news__row.is-dragging a.home-news__link {
-    cursor: grabbing;
-  }
-  .home-news__media {
+    .home-news__media {
       aspect-ratio: 184 / 208;
     }
     .home-news__text {

@@ -151,7 +151,6 @@ const news = defineCollection({
     image: image(),
     /** Card width on the Home carousel: "wide" = 815, "narrow" = 537 */
     size: z.enum(['wide', 'narrow']).default('narrow'),
-    href: z.string(),
     order: z.number().default(0),
   }),
 });
