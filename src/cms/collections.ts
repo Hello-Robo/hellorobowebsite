@@ -347,7 +347,6 @@ export const CMS_COLLECTIONS: CmsCollection[] = [
           { value: 'wide', label: 'Wide (815)' },
         ],
       },
-      { kind: 'text', key: 'href', label: 'Link', required: true },
       order,
     ],
   },
