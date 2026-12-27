@@ -4,6 +4,9 @@
  *
  *   node scripts/robot-model.mjs <robot.glb> <companion.glb> <out.glb>
  *
+ * For a new robot with the same companion, <companion.glb> can be the site's current model: he's
+ * then taken from it as he is, already sat down.
+ *
  * The delivery is two static nodes, Robot_With_Backpack and Visor. The site's scenes turn an
  * object named `head` whose origin is on the neck's axis, so the two shells of the head (the
  * separate pieces of the body mesh wholly above the neck) move out of the body into a mesh
@@ -281,11 +284,14 @@ const bounds = (p) => {
   const axis = [0, 1, 2].map((c) => range(p.filter((_, i) => i % 3 === c)));
   return { min: axis.map((a) => a[0]), max: axis.map((a) => a[1]) };
 };
+const seated = mini.gltf.nodes.some((n) => n.name === 'companion'); // the site's own model
+const partOf = (name) => mini.gltf.meshes[mini.gltf.nodes.find((n) => n.name === name).mesh].primitives[0];
+const mesh = partOf(seated ? 'CompanionBody' : 'Companion');
 const material = {};
 for (const [name, as] of [['Chassis_PBR', 'Chassis_PBR'], ['Visor_Runtime', 'Companion_Lens']]) {
   // his body keeps the robot's material name: the scenes give both the same finish. His visor
   // is the robot's own glass, under its own name so it isn't taken for the robot's visor
-  const m = structuredClone((name === 'Visor_Runtime' ? gltf : mini.gltf).materials.find((x) => x.name === name));
+  const m = structuredClone(name === 'Visor_Runtime' ? gltf.materials.find((x) => x.name === name) : mini.gltf.materials[mesh.material]);
   m.name = as;
   for (const slot of ['baseColorTexture', 'metallicRoughnessTexture']) {
     const texture = m.pbrMetallicRoughness[slot];
@@ -293,7 +299,8 @@ for (const [name, as] of [['Chassis_PBR', 'Chassis_PBR'], ['Visor_Runtime', 'Com
     const image = mini.gltf.images[mini.gltf.textures[texture.index].source];
     const view = mini.gltf.bufferViews[image.bufferView];
     const at = view.byteOffset ?? 0;
-    const png = await sharp(mini.bin.subarray(at, at + view.byteLength)).resize(SEAT.texture).png({ compressionLevel: 9 }).toBuffer();
+    const delivered = mini.bin.subarray(at, at + view.byteLength);
+    const png = seated ? delivered : await sharp(delivered).resize(SEAT.texture).png({ compressionLevel: 9 }).toBuffer();
     gltf.bufferViews.push({ buffer: 0, byteOffset: append(png), byteLength: png.length });
     gltf.images.push({ name: image.name, mimeType: 'image/png', bufferView: gltf.bufferViews.length - 1 });
     gltf.textures.push({ source: gltf.images.length - 1 });
@@ -301,9 +308,9 @@ for (const [name, as] of [['Chassis_PBR', 'Chassis_PBR'], ['Visor_Runtime', 'Com
   }
   material[name] = gltf.materials.push(m) - 1;
 }
-const mesh = mini.gltf.meshes[mini.gltf.nodes.find((n) => n.name === 'Companion').mesh].primitives[0];
-const [P, N, UV, I] = [mesh.attributes.POSITION, mesh.attributes.NORMAL, mesh.attributes.TEXCOORD_0, mesh.indices].map((a) => read(a, mini));
-sit(P, N, I);
+const arrays = (m) => [m.attributes.POSITION, m.attributes.NORMAL, m.attributes.TEXCOORD_0, m.indices].map((a) => read(a, mini));
+const [P, N, UV, I] = arrays(mesh);
+if (!seated) sit(P, N, I);
 const parts = [
   { as: 'CompanionBody', name: 'Companion', P, N, UV, I },
   { as: 'CompanionLens', name: 'Visor', ...glassPane() },
